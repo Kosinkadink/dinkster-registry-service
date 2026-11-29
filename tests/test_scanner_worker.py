@@ -280,17 +280,22 @@ def test_worker_does_not_send_capabilities_to_unsafe_origins(tmp_path: Path, ori
         scanner_worker.ScannerWorker(origin, "test-capability", tmp_path)
 
 
-@pytest.mark.parametrize("failure", ["isolation", "authority"])
+@pytest.mark.parametrize("failure", ["isolation", "authority", "unexpected"])
 def test_scanner_entrypoint_fails_before_claiming_without_isolation_or_with_authority(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    failure: str,
 ) -> None:
     class UnavailableJail:
-        user_namespaces = failure == "authority"
+        user_namespaces = failure != "isolation"
 
     constructed = []
 
     def worker(*args: object, **kwargs: object) -> None:
         constructed.append(True)
+        if failure == "unexpected":
+            raise RuntimeError("nonsecret-test-sentinel")
         raise AssertionError("Worker must not be constructed after a failed preflight")
 
     monkeypatch.setattr(scanner_worker, "ScannerWorker", worker)
@@ -304,7 +309,22 @@ def test_scanner_entrypoint_fails_before_claiming_without_isolation_or_with_auth
         scanner_worker.main()
     assert "assignment will recover" in str(exc.value)
     assert "nonsecret-test-sentinel" not in str(exc.value)
-    assert not constructed
+    captured = capsys.readouterr()
+    assert "nonsecret-test-sentinel" not in captured.out + captured.err
+    diagnostic = json.loads(captured.err)
+    assert diagnostic["scannerEvent"] == "interrupted"
+    assert diagnostic["phase"] == ("configuration" if failure == "unexpected" else failure)
+    if failure == "unexpected":
+        assert diagnostic["exceptionType"] == "RuntimeError"
+        assert diagnostic["reason"] == "Unexpected scanner failure; exception details withheld"
+    else:
+        assert diagnostic["exceptionType"] == "ScannerUnavailable"
+        assert diagnostic["reason"] == (
+            "Scanner environment contains control-plane authority"
+            if failure == "authority"
+            else "Scanner requires full user/PID namespace isolation"
+        )
+        assert not constructed
 
 
 def test_worker_never_follows_a_control_plane_redirect(tmp_path: Path) -> None:
