@@ -5,6 +5,7 @@ import base64
 import json
 import os
 import socket
+import sys
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import asdict, replace
 from pathlib import Path
@@ -19,7 +20,7 @@ from dinkster_registry.archive_admission import (
     StageResult,
     run_doctor_static,
 )
-from dinkster_workers.sandbox import detect_probe_jail
+from dinkster_workers.sandbox import SandboxUnavailable, detect_probe_jail
 
 from .artifacts import ARCHIVE_LIMIT, EXPANDED_LIMIT
 from .scan_execution import ProbeDependencies, run_prepared_probe
@@ -224,6 +225,7 @@ def main() -> None:
     )
     parser.add_argument("--once", action="store_true")
     args = parser.parse_args()
+    phase = "authority"
     try:
         if any(
             name.startswith(("S3_", "AWS_"))
@@ -242,18 +244,39 @@ def main() -> None:
             for name in os.environ
         ):
             raise ScannerUnavailable("Scanner environment contains control-plane authority")
+        phase = "isolation"
         if not detect_probe_jail().user_namespaces:
             raise ScannerUnavailable("Scanner requires full user/PID namespace isolation")
+        phase = "configuration"
         worker = ScannerWorker(
             os.environ.get("DINKSTER_SCANNER_ORIGIN", ""),
             os.environ.get("DINKSTER_SCANNER_TOKEN", ""),
             Path(os.environ.get("DINKSTER_SCANNER_RUNTIME_STORE", "/tmp/dinkster-scan-runtime")),
         )
+        phase = "assignment"
         while worker.run_once():
             if args.once:
                 break
-    except Exception:
-        # Transport exceptions and chained tracebacks may contain request credentials.
+    except Exception as exc:
+        # Only known, credential-free failures may include text; never log exception chains.
+        reason = (
+            str(exc)
+            if type(exc) is ScannerUnavailable
+            or (phase == "isolation" and type(exc) is SandboxUnavailable)
+            else "Unexpected scanner failure; exception details withheld"
+        )
+        print(
+            json.dumps(
+                {
+                    "scannerEvent": "interrupted",
+                    "phase": phase,
+                    "exceptionType": type(exc).__name__,
+                    "reason": reason,
+                }
+            ),
+            file=sys.stderr,
+            flush=True,
+        )
         raise SystemExit(
             "Scanner interrupted; its assignment will recover after lease expiry"
         ) from None
