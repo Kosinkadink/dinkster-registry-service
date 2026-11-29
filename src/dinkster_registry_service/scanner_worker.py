@@ -263,6 +263,15 @@ def main() -> None:
             str(exc)
             if type(exc) is ScannerUnavailable
             or (phase == "isolation" and type(exc) is SandboxUnavailable)
+            or (
+                phase == "configuration"
+                and type(exc) is ValueError
+                and str(exc)
+                in {
+                    "Scanner origin must be an HTTPS origin without credentials or a path",
+                    "Scanner bearer capability is missing or invalid",
+                }
+            )
             else "Unexpected scanner failure; exception details withheld"
         )
         print(

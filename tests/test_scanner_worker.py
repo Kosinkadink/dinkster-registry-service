@@ -280,7 +280,9 @@ def test_worker_does_not_send_capabilities_to_unsafe_origins(tmp_path: Path, ori
         scanner_worker.ScannerWorker(origin, "test-capability", tmp_path)
 
 
-@pytest.mark.parametrize("failure", ["isolation", "authority", "unexpected"])
+@pytest.mark.parametrize(
+    "failure", ["isolation", "authority", "unexpected", "origin", "capability", "unexpected-value"]
+)
 def test_scanner_entrypoint_fails_before_claiming_without_isolation_or_with_authority(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -296,15 +298,25 @@ def test_scanner_entrypoint_fails_before_claiming_without_isolation_or_with_auth
         constructed.append(True)
         if failure == "unexpected":
             raise RuntimeError("nonsecret-test-sentinel")
+        if failure == "unexpected-value":
+            raise ValueError("nonsecret-test-sentinel")
         raise AssertionError("Worker must not be constructed after a failed preflight")
 
-    monkeypatch.setattr(scanner_worker, "ScannerWorker", worker)
+    if failure not in {"origin", "capability"}:
+        monkeypatch.setattr(scanner_worker, "ScannerWorker", worker)
     monkeypatch.setattr(scanner_worker, "detect_probe_jail", UnavailableJail)
     monkeypatch.setattr(sys, "argv", ["dinkster-scanner"])
     for name in tuple(os.environ):
         monkeypatch.delenv(name)
     if failure == "authority":
         monkeypatch.setenv("DINKSTER_DATABASE_URL", "nonsecret-test-sentinel")
+    if failure == "origin":
+        monkeypatch.setenv(
+            "DINKSTER_SCANNER_ORIGIN", "https://user:nonsecret-test-sentinel@example.com"
+        )
+        monkeypatch.setenv("DINKSTER_SCANNER_TOKEN", "nonsecret-test-sentinel")
+    if failure == "capability":
+        monkeypatch.setenv("DINKSTER_SCANNER_ORIGIN", "https://example.com")
     with pytest.raises(SystemExit) as exc:
         scanner_worker.main()
     assert "assignment will recover" in str(exc.value)
@@ -313,10 +325,21 @@ def test_scanner_entrypoint_fails_before_claiming_without_isolation_or_with_auth
     assert "nonsecret-test-sentinel" not in captured.out + captured.err
     diagnostic = json.loads(captured.err)
     assert diagnostic["scannerEvent"] == "interrupted"
-    assert diagnostic["phase"] == ("configuration" if failure == "unexpected" else failure)
-    if failure == "unexpected":
-        assert diagnostic["exceptionType"] == "RuntimeError"
+    assert diagnostic["phase"] == (
+        failure if failure in {"isolation", "authority"} else "configuration"
+    )
+    if failure in {"unexpected", "unexpected-value"}:
+        assert diagnostic["exceptionType"] == (
+            "RuntimeError" if failure == "unexpected" else "ValueError"
+        )
         assert diagnostic["reason"] == "Unexpected scanner failure; exception details withheld"
+    elif failure in {"origin", "capability"}:
+        assert diagnostic["exceptionType"] == "ValueError"
+        assert diagnostic["reason"] == (
+            "Scanner origin must be an HTTPS origin without credentials or a path"
+            if failure == "origin"
+            else "Scanner bearer capability is missing or invalid"
+        )
     else:
         assert diagnostic["exceptionType"] == "ScannerUnavailable"
         assert diagnostic["reason"] == (
