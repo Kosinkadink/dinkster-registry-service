@@ -178,7 +178,7 @@ def test_service_refuses_incompatible_lock_with_the_user_install_reason(
     lock = bindings["linux-cpu"]["lock"]
     lock.update(format="dinkster.pack-lock/2", engine=">=999")
     expected = (
-        f"pack locked-pack: dinkster-api: generation has {version('dinkster-api')}, "
+        f"pack locked-pack: dinkster-api: snapshot has {version('dinkster-api')}, "
         "engine needs >=999. Use an own environment (0 bytes)."
     )
     with pytest.raises(ProvisionError) as refusal:
