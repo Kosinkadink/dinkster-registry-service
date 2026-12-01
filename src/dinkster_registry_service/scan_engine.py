@@ -80,12 +80,17 @@ def stage_scan_api(
         index = _metadata(_read_release("engine/index.json", MAX_ENGINE_METADATA))
         if not isinstance(index, list) or any(not isinstance(row, dict) for row in index):
             raise ScanEngineError("engine index must contain release objects")
-        matches = [row for row in index if row.get("commit") == binding["commit"]]
+        matches = [
+            row
+            for row in index
+            if row.get("commit") == binding["commit"]
+            and "sha256:" + str(row.get("sha256")) == binding["manifestDigest"]
+        ]
         if len(matches) != 1:
-            raise ScanEngineError("engine index must identify exactly one matching commit")
+            raise ScanEngineError(
+                "engine index must identify exactly one matching commit and manifest identity"
+            )
         selected = matches[0]
-        if "sha256:" + str(selected.get("sha256")) != binding["manifestDigest"]:
-            raise ScanEngineError("engine index manifest identity mismatch")
         release_path = selected.get("path")
         if (
             not isinstance(release_path, str)

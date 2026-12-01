@@ -6,9 +6,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from runtime_fixture import RuntimeFixture
 
 import dinkster_registry_service.scan_engine as engine_module
 from dinkster_registry_service.scan_engine import ScanEngineError, stage_scan_api
+from dinkster_registry_service.scan_runtime import scan_catalog
 from dinkster_registry_service.settings import ServerSettings
 
 
@@ -40,37 +42,81 @@ def _release(tmp_path: Path) -> tuple[Path, dict[str, Any], dict[str, str]]:
 
 
 def test_exact_api_artifact_is_staged_from_trusted_index_or_development_mount(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime: RuntimeFixture
 ) -> None:
-    release, _, binding = _release(tmp_path)
-    index = [
-        {
-            **binding,
-            "sha256": binding["manifestDigest"][7:],
-            "path": "engine/exact",
-            "version": "0.9.1",
-        }
-    ]
+    _, manifest, _ = _release(tmp_path)
+    manifest["workerProtocol"] = 11
+    mirror = tmp_path / "mirror"
+    base_id = runtime.base_ids["linux-cpu"]
+    base_path = Path("base/linux-cpu") / base_id[7:] / "manifest.json"
+    (mirror / base_path).parent.mkdir(parents=True)
+    (mirror / base_path).write_bytes((runtime.mirror / base_path).read_bytes())
+    (mirror / "base/linux-cpu/index.json").write_text(
+        json.dumps([{"id": base_id, "path": str(base_path.parent)}])
+    )
+    (mirror / "engine").mkdir()
+    index: list[dict[str, Any]] = []
+    releases = []
+    for version, payload in (("0.9.1", b"stable API"), ("0.9.2", b"nightly API")):
+        directory = mirror / "engine" / version
+        directory.mkdir()
+        name = f"dinkster_api-{version}-py3-none-any.whl"
+        (directory / name).write_bytes(payload)
+        manifest.update(
+            version=version,
+            artifacts=[
+                {"name": name, "size": len(payload), "sha256": hashlib.sha256(payload).hexdigest()},
+                {"name": "constraints.txt", "size": 0, "sha256": hashlib.sha256(b"").hexdigest()},
+            ],
+        )
+        binding = _write_manifest(directory, manifest)
+        directory = directory.rename(mirror / "engine" / binding["manifestDigest"][7:])
+        index.append(
+            {
+                **binding,
+                "sha256": binding["manifestDigest"][7:],
+                "path": directory.relative_to(mirror).as_posix(),
+                "version": version,
+            }
+        )
+        releases.append((binding, directory, version, payload))
 
     def read(path: str, limit: int) -> bytes:
         if path == "engine/index.json":
             return json.dumps(index).encode()
-        assert path.startswith("engine/exact/")
-        data = (release / path.removeprefix("engine/exact/")).read_bytes()
+        data = (mirror / path).read_bytes()
         assert len(data) <= limit
         return data
 
     monkeypatch.setattr(engine_module, "_read_release", read)
-    for local in (None, release):
-        wheel, version = stage_scan_api(binding, tmp_path, development_release=local)
-        assert version == "0.9.1"
-        assert wheel.read_bytes() == b"verified synthetic API artifact"
-    index[0]["sha256"] = "b" * 64
-    with pytest.raises(ScanEngineError, match="index manifest identity"):
-        stage_scan_api(binding, tmp_path)
-    index.clear()
-    with pytest.raises(ScanEngineError, match="exactly one matching commit"):
-        stage_scan_api(binding, tmp_path)
+    for _ in range(2):
+        (mirror / "engine/index.json").write_text(json.dumps(index))
+        for binding, directory, expected_version, payload in releases:
+            for local in (None, directory):
+                wheel, version = stage_scan_api(binding, tmp_path, development_release=local)
+                assert version == expected_version
+                assert wheel.read_bytes() == payload
+            catalog, variant = scan_catalog(
+                binding, {"linux-cpu": {"baseId": base_id}}, mirror=mirror
+            )
+            assert variant == "linux-cpu"
+            assert catalog.channel.engine_release == binding["manifestDigest"]
+            assert catalog.channel.engine_version == expected_version
+        index.reverse()
+
+    binding = releases[0][0]
+    for rows in (
+        index[1:],
+        [index[0], index[0]],
+        [{**index[0], "sha256": "b" * 64}],
+        [{**index[0], "commit": "b" * 40}],
+    ):
+        index[:] = rows
+        (mirror / "engine/index.json").write_text(json.dumps(index))
+        with pytest.raises(ScanEngineError, match="matching commit and manifest identity"):
+            stage_scan_api(binding, tmp_path)
+        with pytest.raises(ScanEngineError, match="matching commit and manifest identity"):
+            scan_catalog(binding, {"linux-cpu": {"baseId": base_id}}, mirror=mirror)
 
 
 @pytest.mark.parametrize(
