@@ -135,6 +135,8 @@ jobs:
         run: docker run --rm --network none dinkster-registry:test dinkster-registry --help
       - name: Load bubblewrap AppArmor profile
         run: |
+          printf '%s\n' 'https://mirror.math.princeton.edu/pub/ubuntu' |
+            sudo tee /etc/apt/apt-mirrors.txt >/dev/null
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends bubblewrap apparmor-profiles
           if [[ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] &&
