@@ -135,6 +135,8 @@ jobs:
         run: docker run --rm --network none dinkster-registry:test dinkster-registry --help
       - name: Load bubblewrap AppArmor profile
         run: |
+          printf '%s\n' 'https://mirror.math.princeton.edu/pub/ubuntu' |
+            sudo tee /etc/apt/apt-mirrors.txt >/dev/null
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends bubblewrap apparmor-profiles
           if [[ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]] &&
@@ -204,7 +206,7 @@ jobs:
           SH
       - name: Execute the pinned public submission guide
         env:
-          GUIDE_REVISION: 27a05cf6c30ff59a679c21f5a8fe4a7005764cab
+          GUIDE_REVISION: 9737df872da9d61179efb04f5a99436265b7faea
         run: |
           guide=$(mktemp)
           trap 'rm -f "$guide"' EXIT

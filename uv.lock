@@ -652,8 +652,8 @@ wheels = [
 
 [[package]]
 name = "dinkster-api"
-version = "0.0.18"
-source = { git = "https://github.com/Kosinkadink/Dinkster.git?subdirectory=packages%2Fdinkster-api&rev=13d5e747ba2478ffba7b1cd076866396f1535000#13d5e747ba2478ffba7b1cd076866396f1535000" }
+version = "0.0.21.dev1506"
+source = { url = "https://files.pythonhosted.org/packages/4b/91/02aa5a5bcc7e633e80e47ba269e52a7ab4e2535e938436ae5673aeb9091e/dinkster_api-0.0.21.dev1506-py3-none-any.whl" }
 dependencies = [
     { name = "aiohttp" },
     { name = "alembic" },
@@ -669,6 +669,27 @@ dependencies = [
     { name = "psutil" },
     { name = "pydantic" },
     { name = "sqlalchemy" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4b/91/02aa5a5bcc7e633e80e47ba269e52a7ab4e2535e938436ae5673aeb9091e/dinkster_api-0.0.21.dev1506-py3-none-any.whl", hash = "sha256:73c1af5bfe2af8c0cfeeba7ba28c01f5df3c357ea7fd63c7a7f56a8d0c7b4c2e" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aiohttp", specifier = ">=3.10" },
+    { name = "alembic", specifier = ">=1.16,<2" },
+    { name = "av", specifier = "==18.1.1" },
+    { name = "blake3", specifier = ">=0.4" },
+    { name = "cryptography", specifier = ">=44" },
+    { name = "dinkster-opentimelineio", specifier = "==0.19.0" },
+    { name = "filelock", specifier = ">=4.2.4,<5" },
+    { name = "numpy", specifier = ">=1.26" },
+    { name = "packaging", specifier = ">=24" },
+    { name = "pillow", specifier = ">=10" },
+    { name = "psd-tools", specifier = ">=1.14.3,<1.20" },
+    { name = "psutil", specifier = ">=5.9" },
+    { name = "pydantic", specifier = ">=2.10,<3" },
+    { name = "sqlalchemy", specifier = ">=2.0,<3" },
 ]
 
 [[package]]
@@ -730,8 +751,8 @@ requires-dist = [
     { name = "blake3", specifier = ">=1.0,<2" },
     { name = "boto3", specifier = ">=1.40,<2" },
     { name = "cryptography", specifier = ">=46,<51" },
-    { name = "dinkster-api", git = "https://github.com/Kosinkadink/Dinkster.git?subdirectory=packages%2Fdinkster-api&rev=13d5e747ba2478ffba7b1cd076866396f1535000" },
-    { name = "dinkster-supervisor", git = "https://github.com/Kosinkadink/Dinkster.git?subdirectory=packages%2Fdinkster-supervisor&rev=13d5e747ba2478ffba7b1cd076866396f1535000" },
+    { name = "dinkster-api", url = "https://files.pythonhosted.org/packages/4b/91/02aa5a5bcc7e633e80e47ba269e52a7ab4e2535e938436ae5673aeb9091e/dinkster_api-0.0.21.dev1506-py3-none-any.whl" },
+    { name = "dinkster-supervisor", url = "https://files.pythonhosted.org/packages/98/d2/5a44fcbed0479a937514d729b4537a79a0fe58403a85558b11bf25ce56fe/dinkster_supervisor-0.0.18.dev1506-py3-none-any.whl" },
     { name = "dinkster-token-verifier", url = "https://github.com/Kosinkadink/dinkster-token-verifier/releases/download/v0.1.1/dinkster_token_verifier-0.1.1-py3-none-any.whl" },
     { name = "fastapi", specifier = ">=0.116,<1" },
     { name = "packaging", specifier = ">=25,<26" },
@@ -754,8 +775,8 @@ dev = [
 
 [[package]]
 name = "dinkster-supervisor"
-version = "0.0.15"
-source = { git = "https://github.com/Kosinkadink/Dinkster.git?subdirectory=packages%2Fdinkster-supervisor&rev=13d5e747ba2478ffba7b1cd076866396f1535000#13d5e747ba2478ffba7b1cd076866396f1535000" }
+version = "0.0.18.dev1506"
+source = { url = "https://files.pythonhosted.org/packages/98/d2/5a44fcbed0479a937514d729b4537a79a0fe58403a85558b11bf25ce56fe/dinkster_supervisor-0.0.18.dev1506-py3-none-any.whl" }
 dependencies = [
     { name = "aiohttp" },
     { name = "alembic" },
@@ -772,6 +793,28 @@ dependencies = [
     { name = "pygit2" },
     { name = "sqlalchemy" },
     { name = "zstandard" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/98/d2/5a44fcbed0479a937514d729b4537a79a0fe58403a85558b11bf25ce56fe/dinkster_supervisor-0.0.18.dev1506-py3-none-any.whl", hash = "sha256:19c2d434ac45b99c533aa741d5f49fade6a28e5437ff04c559dd90a7064c996a" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "aiohttp", specifier = ">=3.10" },
+    { name = "alembic", specifier = ">=1.16,<2" },
+    { name = "av", specifier = "==18.1.1" },
+    { name = "blake3", specifier = ">=1.0" },
+    { name = "cryptography", specifier = ">=44" },
+    { name = "dinkster-opentimelineio", specifier = "==0.19.0" },
+    { name = "filelock", specifier = ">=4.2.4,<5" },
+    { name = "numpy", specifier = ">=1.26" },
+    { name = "packaging", specifier = ">=24" },
+    { name = "pillow", specifier = ">=10" },
+    { name = "psd-tools", specifier = ">=1.14.3,<1.20" },
+    { name = "pydantic", specifier = ">=2.10,<3" },
+    { name = "pygit2", specifier = "==1.21.0" },
+    { name = "sqlalchemy", specifier = ">=2.0,<3" },
+    { name = "zstandard", specifier = ">=0.25" },
 ]
 
 [[package]]
