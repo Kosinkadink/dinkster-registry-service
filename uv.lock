@@ -653,7 +653,7 @@ wheels = [
 [[package]]
 name = "dinkster-api"
 version = "0.0.18"
-source = { git = "https://github.com/Kosinkadink/Dinkster.git?subdirectory=packages%2Fdinkster-api&rev=13d5e747ba2478ffba7b1cd076866396f1535000#13d5e747ba2478ffba7b1cd076866396f1535000" }
+source = { git = "https://github.com/Kosinkadink/Dinkster.git?subdirectory=packages%2Fdinkster-api&rev=f93b86a7c5d82a09825edea21200407570d958c7#f93b86a7c5d82a09825edea21200407570d958c7" }
 dependencies = [
     { name = "aiohttp" },
     { name = "alembic" },
@@ -730,8 +730,8 @@ requires-dist = [
     { name = "blake3", specifier = ">=1.0,<2" },
     { name = "boto3", specifier = ">=1.40,<2" },
     { name = "cryptography", specifier = ">=46,<51" },
-    { name = "dinkster-api", git = "https://github.com/Kosinkadink/Dinkster.git?subdirectory=packages%2Fdinkster-api&rev=13d5e747ba2478ffba7b1cd076866396f1535000" },
-    { name = "dinkster-supervisor", git = "https://github.com/Kosinkadink/Dinkster.git?subdirectory=packages%2Fdinkster-supervisor&rev=13d5e747ba2478ffba7b1cd076866396f1535000" },
+    { name = "dinkster-api", git = "https://github.com/Kosinkadink/Dinkster.git?subdirectory=packages%2Fdinkster-api&rev=f93b86a7c5d82a09825edea21200407570d958c7" },
+    { name = "dinkster-supervisor", git = "https://github.com/Kosinkadink/Dinkster.git?subdirectory=packages%2Fdinkster-supervisor&rev=f93b86a7c5d82a09825edea21200407570d958c7" },
     { name = "dinkster-token-verifier", url = "https://github.com/Kosinkadink/dinkster-token-verifier/releases/download/v0.1.1/dinkster_token_verifier-0.1.1-py3-none-any.whl" },
     { name = "fastapi", specifier = ">=0.116,<1" },
     { name = "packaging", specifier = ">=25,<26" },
@@ -755,7 +755,7 @@ dev = [
 [[package]]
 name = "dinkster-supervisor"
 version = "0.0.15"
-source = { git = "https://github.com/Kosinkadink/Dinkster.git?subdirectory=packages%2Fdinkster-supervisor&rev=13d5e747ba2478ffba7b1cd076866396f1535000#13d5e747ba2478ffba7b1cd076866396f1535000" }
+source = { git = "https://github.com/Kosinkadink/Dinkster.git?subdirectory=packages%2Fdinkster-supervisor&rev=f93b86a7c5d82a09825edea21200407570d958c7#f93b86a7c5d82a09825edea21200407570d958c7" }
 dependencies = [
     { name = "aiohttp" },
     { name = "alembic" },
