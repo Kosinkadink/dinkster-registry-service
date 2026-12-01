@@ -100,13 +100,17 @@ def scan_catalog(
             raise ScanEngineError("missing engine index entry for the published channel")
         engine = {"commit": defaults[0]["commit"], "manifestDigest": channels[0].engine_release}
     matches = [
-        row for row in index if isinstance(row, dict) and row.get("commit") == engine["commit"]
+        row
+        for row in index
+        if isinstance(row, dict)
+        and row.get("commit") == engine["commit"]
+        and "sha256:" + str(row.get("sha256")) == engine["manifestDigest"]
     ]
     if len(matches) != 1:
-        raise ScanEngineError("engine index must identify exactly one matching commit")
+        raise ScanEngineError(
+            "engine index must identify exactly one matching commit and manifest identity"
+        )
     selected = matches[0]
-    if "sha256:" + str(selected.get("sha256")) != engine["manifestDigest"]:
-        raise ScanEngineError("engine index manifest identity mismatch")
     path = selected.get("path")
     if not isinstance(path, str):
         raise ScanEngineError("missing trusted engine release path")
