@@ -204,7 +204,7 @@ jobs:
           SH
       - name: Execute the pinned public submission guide
         env:
-          GUIDE_REVISION: 27a05cf6c30ff59a679c21f5a8fe4a7005764cab
+          GUIDE_REVISION: 9737df872da9d61179efb04f5a99436265b7faea
         run: |
           guide=$(mktemp)
           trap 'rm -f "$guide"' EXIT
