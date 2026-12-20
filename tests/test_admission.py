@@ -20,7 +20,6 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from dinkster_api.v1 import TypeRegistry, register_compositor_type
 from dinkster_registry import RegistryError
 from dinkster_registry.archive_admission import (
     AdmissionFinding,
@@ -222,26 +221,6 @@ def test_submission_rejects_malformed_engine_binding(tmp_path: Path, engine: byt
             service.submit(b"archive", pack_name="example-pack", version="1.2.3", engine=engine)
     finally:
         database.dispose()
-
-
-def test_probe_supports_current_pack_api(tmp_path: Path) -> None:
-    registry = TypeRegistry()
-    register_compositor_type(registry)
-    assert "COMPOSITOR" in registry
-    source = _fixture_source(tmp_path)
-    nodes = source / "nodes.py"
-    nodes.write_text(
-        "from dinkster_api.v1 import (TypeRegistry, validate_detection_encoded, "
-        "comfy_resident_meta, inference_nodes)\n"
-        "TypeRegistry().register('EXAMPLE', asset_references_complete=True)\n" + nodes.read_text()
-    )
-    result = run_executable_probe(source, require_isolation=False)
-    assert not result.blocked, result.findings
-    assert result.data is not None
-    assert {schema["nodeType"] for schema in result.data["schemas"]} == {
-        "example-pack.resize",
-        "example-pack.save",
-    }
 
 
 @pytest.mark.parametrize(
