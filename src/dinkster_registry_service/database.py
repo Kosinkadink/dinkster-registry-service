@@ -241,7 +241,8 @@ class ReleaseNodeRecord(Base):
     schema_wire_version: Mapped[int] = mapped_column(Integer)
     schema_signature: Mapped[str] = mapped_column(String(512))
     role: Mapped[str] = mapped_column(String(16))
-    schema: Mapped[dict[str, Any]] = mapped_column(JSON_STORAGE)
+    # JSONB rejects escaped NUL, which is valid in node schema strings and table keys.
+    schema: Mapped[dict[str, Any]] = mapped_column(JSON)
 
 
 class ReleaseScanRunRecord(Base):
@@ -382,7 +383,7 @@ class ReleaseCandidateRecord(Base):
     )
     attempt_count: Mapped[int] = mapped_column(Integer, default=0)
     manifest: Mapped[dict[str, Any] | None] = mapped_column(JSON_STORAGE, nullable=True)
-    schemas: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON_STORAGE, nullable=True)
+    schemas: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     doctor: Mapped[dict[str, Any] | None] = mapped_column(JSON_STORAGE, nullable=True)
     scan: Mapped[dict[str, Any] | None] = mapped_column(JSON_STORAGE, nullable=True)
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import shutil
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
@@ -10,6 +12,8 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from dinkster_registry.archive_admission import (
     AdmissionFinding,
     ProbeSettings,
@@ -18,7 +22,9 @@ from dinkster_registry.archive_admission import (
 )
 from fastapi.testclient import TestClient
 from runtime_fixture import RuntimeFixture
-from sqlalchemy import select
+from sqlalchemy import create_engine, select
+from sqlalchemy.engine import make_url
+from sqlalchemy.schema import CreateSchema, DropSchema
 
 import dinkster_registry_service.scan_control as scan_control
 from dinkster_registry_service.admission import (
@@ -44,6 +50,32 @@ from dinkster_registry_service.wheels import extracted_wheel, inspect_wheel
 TOKEN = "isolated-scanner-test-capability"
 HEADERS = {"Authorization": f"Bearer {TOKEN}"}
 PREFIX = "/internal/scanner"
+
+
+@pytest.fixture
+def scanner_database_url(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    # Dropping the disposable schema avoids converting NUL back to JSONB during cleanup.
+    schema = "scanner_" + uuid4().hex
+    engine = create_engine(database_url)
+    with engine.begin() as connection:
+        connection.execute(CreateSchema(schema))
+    try:
+        url = (
+            make_url(database_url)
+            .update_query_dict({"options": f"-csearch_path={schema}"})
+            .render_as_string(hide_password=False)
+        )
+        config = Config("alembic.ini")
+        config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
+        with monkeypatch.context() as migration_env:
+            # CI's default database URL must not override this disposable schema.
+            migration_env.delenv("DINKSTER_DATABASE_URL", raising=False)
+            command.upgrade(config, "head")
+        yield url
+    finally:
+        with engine.begin() as connection:
+            connection.execute(DropSchema(schema, cascade=True))
+        engine.dispose()
 
 
 @pytest.mark.parametrize("backend", ["postgresql", "sqlite"])
@@ -316,10 +348,14 @@ def test_assigned_locks_execute_without_catalog_or_object_store_authority(
     "outcome", ["accepted", "rejected", "review", "probe-timeout", "install-timeout"]
 )
 def test_remote_results_preserve_admission_policy_and_consume_the_fence_once(
-    database: Database, tmp_path: Path, backend: str, outcome: str, monkeypatch: pytest.MonkeyPatch
+    scanner_database_url: str,
+    tmp_path: Path,
+    backend: str,
+    outcome: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     settings = ServerSettings(
-        database_url=str(database.engine.url.render_as_string(hide_password=False))
+        database_url=scanner_database_url
         if backend == "postgresql"
         else f"sqlite:///{tmp_path / 'catalog.db'}",
         object_store_root=tmp_path / "objects",
@@ -330,7 +366,17 @@ def test_remote_results_preserve_admission_policy_and_consume_the_fence_once(
     principals = PrincipalRepository(app.state.database)
     principals.register_user("operator")
     principals.register_publisher("dinkster", "operator", datetime.now(UTC).isoformat())
-    archive = build_registry_fixture_archive(FIXTURE_ROOT / "example-pack")
+    source = tmp_path / "example-pack"
+    shutil.copytree(FIXTURE_ROOT / "example-pack", source)
+    nodes = source / "nodes.py"
+    nodes.write_text(
+        nodes.read_text().replace(
+            'category="image/transform",',
+            'category="image/transform", tables={"ascii_characters": '
+            '{"\\x00": True, "\\\\u0000": False}},',
+        )
+    )
+    archive = build_registry_fixture_archive(source)
     candidate_id = service.submit(
         archive, pack_name="example-pack", version="1.2.3", publisher="dinkster"
     )
@@ -457,6 +503,17 @@ def test_remote_results_preserve_admission_policy_and_consume_the_fence_once(
         expected = "retrying" if "timeout" in outcome else outcome
         assert status.status == expected, status
         assert status.attempts == 1
+        if outcome == "accepted":
+            response = client.get("/v1/packs/example-pack/versions/1.2.3/schemas")
+            assert response.status_code == 200
+            published = response.json()["schemas"]
+            assert probe.data is not None
+            assert published == sorted(probe.data["schemas"], key=lambda row: row["nodeType"])
+            resize = next(row for row in published if row["nodeType"] == "example.resize")
+            assert resize["schema"]["tables"]["ascii_characters"]["table"] == [
+                ["\x00", True],
+                ["\\u0000", False],
+            ]
         with app.state.database.session() as session:
             stages = list(
                 session.scalars(

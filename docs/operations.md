@@ -96,6 +96,14 @@ The complete schema catalog is part of probe stdout. The official Comfy pack's
 592-schema report was 888,063 bytes; account for this when choosing a bounded
 output limit.
 
+Schema strings and lookup-table keys can contain NUL. Migration
+`20261220_0012` stores candidate and published node schemas as PostgreSQL JSON,
+which preserves escaped NUL; JSONB cannot represent it. Other catalog columns
+remain JSONB. The migration preserves schema values and signatures. Downgrading
+these columns to JSONB fails transactionally if NUL-containing schemas have
+been admitted. Do not strip characters or rewrite signed schemas to force a
+downgrade.
+
 ## Outstanding admission work
 
 - [Native wheel sets](https://github.com/Kosinkadink/comfy-vibe-station/issues/670).
