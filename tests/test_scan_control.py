@@ -53,7 +53,7 @@ PREFIX = "/internal/scanner"
 
 
 @pytest.fixture
-def scanner_database_url(database_url: str) -> Iterator[str]:
+def scanner_database_url(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     # Dropping the disposable schema avoids converting NUL back to JSONB during cleanup.
     schema = "scanner_" + uuid4().hex
     engine = create_engine(database_url)
@@ -67,7 +67,10 @@ def scanner_database_url(database_url: str) -> Iterator[str]:
         )
         config = Config("alembic.ini")
         config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
-        command.upgrade(config, "head")
+        with monkeypatch.context() as migration_env:
+            # CI's default database URL must not override this disposable schema.
+            migration_env.delenv("DINKSTER_DATABASE_URL", raising=False)
+            command.upgrade(config, "head")
         yield url
     finally:
         with engine.begin() as connection:
