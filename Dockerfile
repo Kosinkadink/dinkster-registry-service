@@ -22,6 +22,8 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=ghcr.io/astral-sh/uv:0.12.8 /uv /usr/local/bin/uv
 COPY --from=builder /app/.venv ./.venv
+COPY certs/rds-us-west-1.pem /opt/dinkster/certs/rds/us-west-1-bundle.pem
+RUN echo "9ba000312920fc8033d9d59b9b6ba8b18fbed8dc989fb6bdfeab3e8df9c67a7f  /opt/dinkster/certs/rds/us-west-1-bundle.pem" | sha256sum --check
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY fixtures ./fixtures
