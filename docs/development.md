@@ -57,6 +57,35 @@ Repeat `status` until `accepted` before the final `curl` (which otherwise return
 docker compose exec -T registry dinkster-registry rescan --pack example-pack --version 1.2.3
 ```
 
+This command retains its static/security-only scope. It does not select a runtime
+or fall back from an absent historical engine pin. To additionally test node
+imports against the API from current signed Stable, select it explicitly:
+
+```sh
+docker compose exec -T registry dinkster-registry rescan --pack example-pack --version 1.2.3 --against-current-stable
+```
+
+The service authenticates Stable before enqueueing, then freezes its exact engine
+commit and manifest digest on a new candidate. Channel changes do not retarget
+that candidate. `status` reports `rescanChannel` and `scanEngine`; its separate
+scan results also record the target and candidate ID. Original release pins,
+locks, scan results, and archive bytes remain unchanged, including NULL or
+no-longer-indexed historical pins. Missing exact probe targets fail rather than
+substituting another engine. A compatibility-probe failure does not quarantine
+the release that passed its original admission; static/security failures retain
+their existing policy.
+
+This checks the selected API in the existing isolated probe. It does not rebuild
+native dependency locks or certify generation on a different Python/Torch base.
+Historical release locks are not inherited by this new assessment. Packs with
+execution parts still require explicit dependency locks and are refused without
+them. Already queued static/security rescans keep their original scope.
+
+New lock-bearing uploads may still omit an engine binding. The service freezes
+current signed Stable at submission in that case, before the candidate is queued;
+the scanner never selects a channel for a missing stored pin. Explicit upload
+bindings remain unchanged. Replays must match the stored engine identity.
+
 Remove the disposable containers and volumes when finished:
 
 ```sh

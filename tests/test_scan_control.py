@@ -121,7 +121,11 @@ def test_assignment_reads_require_a_live_fence_and_cannot_publish(
         for variant, digit in (("linux-cpu", "1"), ("win-cpu", "2"))
     }
     candidate_id = service.submit(
-        archive, pack_name="example-pack", version="1.2.3", locks=json.dumps(locks).encode()
+        archive,
+        pack_name="example-pack",
+        version="1.2.3",
+        locks=json.dumps(locks).encode(),
+        engine=json.dumps({"commit": "a" * 40, "manifestDigest": "sha256:" + "b" * 64}).encode(),
     )
     with TestClient(app) as client:
         assert client.post(f"{PREFIX}/claim").status_code == 401
@@ -291,7 +295,11 @@ def test_assigned_locks_execute_without_catalog_or_object_store_authority(
         for variant in ("linux-cpu", "win-cpu")
     }
     service.submit(
-        archive, pack_name="example-pack", version="1.2.3", locks=json.dumps(locks).encode()
+        archive,
+        pack_name="example-pack",
+        version="1.2.3",
+        locks=json.dumps(locks).encode(),
+        engine=json.dumps(runtime.engine_binding).encode(),
     )
     with TestClient(app) as client:
         claimed = client.post(f"{PREFIX}/claim", headers=HEADERS).json()

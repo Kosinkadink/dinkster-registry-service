@@ -73,6 +73,7 @@ from .principals import PrincipalRepository
 from .release_sets import clean_one_set, queue_set_cleanup, settle_one_set
 from .scan_engine import parse_scan_engine
 from .scan_execution import ProbeDependencies, run_prepared_probe
+from .scan_runtime import current_stable_scan_engine
 from .scanner_lifecycle import MachineUnavailable, ScannerLifecycle, ScannerMachines
 from .security_publication import SecurityPublication
 from .security_repository import (
@@ -124,6 +125,7 @@ class CandidateClaim:
     scan_engine: dict[str, str] | None = None
     install_locks: dict[str, dict[str, Any]] = field(default_factory=dict)
     set_id: UUID | None = None
+    rescan_channel: str | None = None
 
 
 @dataclass(frozen=True)
@@ -138,6 +140,8 @@ class CandidateStatus:
     reason: str | None
     attempts: int
     findings: tuple[AdmissionFinding, ...]
+    scan_engine: dict[str, str] | None = None
+    rescan_channel: str | None = None
 
 
 def quarantine_object_key(candidate_id: UUID) -> str:
@@ -305,6 +309,8 @@ class AdmissionService:
         )
         if prepared and (digest != artifact_digest(archive) or size != len(archive)):
             raise AdmissionError("lock-bearing submission archive identity does not match bytes")
+        if prepared and scan_engine is None:
+            scan_engine = current_stable_scan_engine()
         install_locks: dict[str, dict[str, Any]] = {}
         for lock in prepared:
             binding = {
@@ -437,10 +443,16 @@ class AdmissionService:
         return candidate_id
 
     def schedule_rescan(
-        self, pack_name: str, version: str, *, submitted_by: str = "operator"
+        self,
+        pack_name: str,
+        version: str,
+        *,
+        submitted_by: str = "operator",
+        against_current_stable: bool = False,
     ) -> UUID:
         require_canonical_pack_name(pack_name)
         require_public_version(version)
+        target = current_stable_scan_engine() if against_current_stable else None
         with self.database.session() as session, session.begin():
             row = session.execute(
                 select(ReleaseRecord, PackRecord, ArtifactRecord)
@@ -470,7 +482,8 @@ class AdmissionService:
                     declared_digest=artifact.digest,
                     declared_size=artifact.size,
                     object_key=artifact.object_key,
-                    scan_engine=release.scan_engine,
+                    scan_engine=target if against_current_stable else release.scan_engine,
+                    rescan_channel="stable" if against_current_stable else None,
                     status="queued",
                     status_reason=None,
                     submitted_at=now,
@@ -493,7 +506,11 @@ class AdmissionService:
                     event_type="release.rescan_scheduled",
                     subject_type="release",
                     subject_id=str(release.id),
-                    data={"candidateId": str(candidate_id)},
+                    data={
+                        "candidateId": str(candidate_id),
+                        "rescanChannel": "stable" if against_current_stable else None,
+                        "scanEngine": target,
+                    },
                 )
             )
         return candidate_id
@@ -562,6 +579,7 @@ class AdmissionService:
                 scan_engine=candidate.scan_engine,
                 install_locks=candidate.install_locks,
                 set_id=candidate.set_id,
+                rescan_channel=candidate.rescan_channel,
             )
 
     def leased_claim(
@@ -599,6 +617,7 @@ class AdmissionService:
                 scan_engine=candidate.scan_engine,
                 install_locks=candidate.install_locks,
                 set_id=candidate.set_id,
+                rescan_channel=candidate.rescan_channel,
             )
 
     @staticmethod
@@ -663,6 +682,13 @@ class AdmissionService:
                 else "passed"
             )
             scan = _scan_payload(scan_status, now)
+            if candidate.rescan_channel is not None:
+                scan = {
+                    **scan,
+                    "engine": candidate.scan_engine,
+                    "channel": candidate.rescan_channel,
+                    "candidateId": str(candidate.id),
+                }
             run_id = uuid7()
             operator_details = result.operator_details
             if stage == "executable_probe":
@@ -763,6 +789,7 @@ class AdmissionService:
                     candidate.status == "rejected"
                     and candidate.kind == "rescan"
                     and candidate.release_id is not None
+                    and not (candidate.rescan_channel is not None and stage == "executable_probe")
                 ):
                     self._quarantine_release(
                         session,
@@ -1517,7 +1544,12 @@ class AdmissionService:
                     attempt=claim.attempt,
                     policy_version=SCAN_POLICY_VERSION,
                     doctor=candidate.doctor or _doctor_pending(),
-                    scan=_scan_payload("warning" if findings else "passed", now),
+                    scan={
+                        **_scan_payload("warning" if findings else "passed", now),
+                        "engine": candidate.scan_engine if candidate.rescan_channel else None,
+                        "channel": candidate.rescan_channel,
+                        "candidateId": str(candidate.id),
+                    },
                     provenance=_provenance(candidate.submitted_by),
                     vulnerabilities=_vulnerabilities(),
                 )
@@ -1885,7 +1917,7 @@ class AdmissionService:
             review |= doctor.review
             if claim.kind == "upload" and wheel.library:
                 self._record_stage(claim, "executable_probe", StageResult(data={"schemas": []}))
-            if claim.kind == "upload" and not wheel.library:
+            if (claim.kind == "upload" or claim.rescan_channel is not None) and not wheel.library:
                 if remote:
                     assert probe_result is not None
                     probe = probe_result
@@ -2090,6 +2122,7 @@ class AdmissionService:
                     scan_engine=candidate.scan_engine,
                     install_locks=candidate.install_locks,
                     set_id=candidate.set_id,
+                    rescan_channel=candidate.rescan_channel,
                 )
         if claim is not None:
             data = self.object_store.read(claim.object_key, max_size=MAX_ARTIFACT_SIZE)
@@ -2112,6 +2145,8 @@ class AdmissionService:
                 status=candidate.status,
                 reason=candidate.status_reason,
                 attempts=candidate.attempt_count,
+                scan_engine=candidate.scan_engine,
+                rescan_channel=candidate.rescan_channel,
                 findings=tuple(
                     AdmissionFinding(
                         finding.code,

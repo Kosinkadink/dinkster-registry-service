@@ -121,7 +121,7 @@ class ScannerWorker:
         if integrity.blocked:
             return None
         wheel = inspect_wheel(data, claim["packName"], claim["version"])
-        if claim["kind"] == "rescan" or wheel.library:
+        if (claim["kind"] == "rescan" and claim.get("rescanChannel") is None) or wheel.library:
             return None
         with extracted_wheel(data, wheel) as root:
             doctor = run_doctor_static(root)

@@ -81,6 +81,11 @@ def _parser() -> argparse.ArgumentParser:
     rescan_parser.add_argument("--pack", required=True)
     rescan_parser.add_argument("--version", required=True)
     rescan_parser.add_argument("--submitted-by", default="operator")
+    rescan_parser.add_argument(
+        "--against-current-stable",
+        action="store_true",
+        help="also probe against exact current signed Stable without replacing original evidence",
+    )
     rescan_parser.add_argument("--database-url")
     rescan_parser.add_argument("--object-store-root")
 
@@ -272,6 +277,8 @@ def main() -> None:
                         "status": status.status,
                         "reason": status.reason,
                         "attempts": status.attempts,
+                        "scanEngine": status.scan_engine,
+                        "rescanChannel": status.rescan_channel,
                         "findings": [
                             {
                                 "code": finding.code,
@@ -286,7 +293,14 @@ def main() -> None:
                 )
             )
         elif args.command == "rescan":
-            print(service.schedule_rescan(args.pack, args.version, submitted_by=args.submitted_by))
+            print(
+                service.schedule_rescan(
+                    args.pack,
+                    args.version,
+                    submitted_by=args.submitted_by,
+                    against_current_stable=args.against_current_stable,
+                )
+            )
         elif args.command == "deliver":
             if args.once:
                 service.deliver_once()

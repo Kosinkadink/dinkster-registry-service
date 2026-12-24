@@ -6,12 +6,36 @@ from typing import Any
 
 from dinkster_supervisor.environment_artifacts import (
     EnvironmentCatalog,
+    discover,
     discover_manifest,
-    parse_metadata,
 )
+from dinkster_supervisor.environment_channel_signatures import verify_channel
 from dinkster_supervisor.environment_state import ArtifactLocation, Channel
 
-from .scan_engine import ENGINE_ORIGIN, MAX_ENGINE_METADATA, ScanEngineError, _read_release
+from .scan_engine import (
+    ENGINE_ORIGIN,
+    MAX_ENGINE_METADATA,
+    ScanEngineError,
+    _read_release,
+    parse_scan_engine,
+)
+
+
+def current_stable_scan_engine() -> dict[str, str]:
+    """Freeze the authenticated Stable selection before a candidate enters the queue."""
+    catalog = discover((ENGINE_ORIGIN,), "stable")
+    if catalog.engine.get("repository") != "Kosinkadink/Dinkster":
+        raise ScanEngineError("Stable engine repository differs")
+    binding = parse_scan_engine(
+        json.dumps(
+            {
+                "commit": catalog.engine.get("commit"),
+                "manifestDigest": catalog.channel.engine_release,
+            }
+        ).encode()
+    )
+    assert binding is not None
+    return binding
 
 
 def scan_catalog(
@@ -21,6 +45,8 @@ def scan_catalog(
     mirror: Path | None = None,
 ) -> tuple[EnvironmentCatalog, str]:
     """Locate submitted identities only in trusted runtime publication metadata."""
+    if engine is None:
+        raise ScanEngineError("an exact scan engine is required; channels are not a fallback")
     origin = str(mirror.resolve()) if mirror is not None else ENGINE_ORIGIN
 
     def read(path: str) -> bytes:
@@ -36,9 +62,9 @@ def scan_catalog(
         return data
 
     channels = []
-    for name in ("main", "stable"):
+    for name in ("stable", "nightly"):
         try:
-            channels.append(Channel.parse(parse_metadata(read(f"channels/{name}.json"))))
+            channels.append(Channel.parse(verify_channel(read(f"channels/{name}.json"), name)))
         except (OSError, ValueError):
             continue
     bases: dict[str, dict[str, object]] = {}
@@ -87,18 +113,6 @@ def scan_catalog(
     index = json.loads(read("engine/index.json"))
     if not isinstance(index, list):
         raise ScanEngineError("engine index must contain release objects")
-    if engine is None:
-        if not channels:
-            raise ScanEngineError("missing published engine for the submitted dependency locks")
-        defaults = [
-            row
-            for row in index
-            if isinstance(row, dict)
-            and "sha256:" + str(row.get("sha256")) == channels[0].engine_release
-        ]
-        if len(defaults) != 1 or not isinstance(defaults[0].get("commit"), str):
-            raise ScanEngineError("missing engine index entry for the published channel")
-        engine = {"commit": defaults[0]["commit"], "manifestDigest": channels[0].engine_release}
     matches = [
         row
         for row in index
