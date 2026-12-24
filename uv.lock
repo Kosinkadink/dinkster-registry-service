@@ -652,8 +652,8 @@ wheels = [
 
 [[package]]
 name = "dinkster-api"
-version = "0.0.23.dev1821"
-source = { url = "https://files.pythonhosted.org/packages/b1/a9/d403c49d80b9fdde16f809a9a92c8d2b02cfd6d882a6f2a1ca0bcacf2f9f/dinkster_api-0.0.23.dev1821-py3-none-any.whl" }
+version = "0.0.24"
+source = { url = "https://files.pythonhosted.org/packages/b3/0c/178b0b09ce27056619864cdb40b0151460f458a7763a56244c4258b723fb/dinkster_api-0.0.24-py3-none-any.whl" }
 dependencies = [
     { name = "aiohttp" },
     { name = "alembic" },
@@ -671,7 +671,7 @@ dependencies = [
     { name = "sqlalchemy" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b1/a9/d403c49d80b9fdde16f809a9a92c8d2b02cfd6d882a6f2a1ca0bcacf2f9f/dinkster_api-0.0.23.dev1821-py3-none-any.whl", hash = "sha256:3469f0b9055b31610a4369b19690b826cf23100505531c64e289d548180a3f9b" },
+    { url = "https://files.pythonhosted.org/packages/b3/0c/178b0b09ce27056619864cdb40b0151460f458a7763a56244c4258b723fb/dinkster_api-0.0.24-py3-none-any.whl", hash = "sha256:7311824df9910c4e7adb116a7855154d82c9a2cbe36ae96d66745da9921eb340" },
 ]
 
 [package.metadata]
@@ -751,8 +751,8 @@ requires-dist = [
     { name = "blake3", specifier = ">=1.0,<2" },
     { name = "boto3", specifier = ">=1.40,<2" },
     { name = "cryptography", specifier = ">=46,<51" },
-    { name = "dinkster-api", url = "https://files.pythonhosted.org/packages/b1/a9/d403c49d80b9fdde16f809a9a92c8d2b02cfd6d882a6f2a1ca0bcacf2f9f/dinkster_api-0.0.23.dev1821-py3-none-any.whl" },
-    { name = "dinkster-supervisor", url = "https://files.pythonhosted.org/packages/8d/ff/1d4ada830e5862062cd7a7de3dfefa5ff29ab9ae3b2ebaf30a3436721595/dinkster_supervisor-0.0.18.dev1821-py3-none-any.whl" },
+    { name = "dinkster-api", url = "https://files.pythonhosted.org/packages/b3/0c/178b0b09ce27056619864cdb40b0151460f458a7763a56244c4258b723fb/dinkster_api-0.0.24-py3-none-any.whl" },
+    { name = "dinkster-supervisor", url = "https://files.pythonhosted.org/packages/44/43/94a2fc5a5af6e87061a5ca9c7ecead3163ea076d77ccccb38c53c701628c/dinkster_supervisor-0.0.19-py3-none-any.whl" },
     { name = "dinkster-token-verifier", url = "https://github.com/Kosinkadink/dinkster-token-verifier/releases/download/v0.1.1/dinkster_token_verifier-0.1.1-py3-none-any.whl" },
     { name = "fastapi", specifier = ">=0.116,<1" },
     { name = "packaging", specifier = ">=25,<26" },
@@ -775,8 +775,8 @@ dev = [
 
 [[package]]
 name = "dinkster-supervisor"
-version = "0.0.18.dev1821"
-source = { url = "https://files.pythonhosted.org/packages/8d/ff/1d4ada830e5862062cd7a7de3dfefa5ff29ab9ae3b2ebaf30a3436721595/dinkster_supervisor-0.0.18.dev1821-py3-none-any.whl" }
+version = "0.0.19"
+source = { url = "https://files.pythonhosted.org/packages/44/43/94a2fc5a5af6e87061a5ca9c7ecead3163ea076d77ccccb38c53c701628c/dinkster_supervisor-0.0.19-py3-none-any.whl" }
 dependencies = [
     { name = "aiohttp" },
     { name = "alembic" },
@@ -795,7 +795,7 @@ dependencies = [
     { name = "zstandard" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8d/ff/1d4ada830e5862062cd7a7de3dfefa5ff29ab9ae3b2ebaf30a3436721595/dinkster_supervisor-0.0.18.dev1821-py3-none-any.whl", hash = "sha256:be7de2c109de111fa4da793ca60be2a85dd04815670c326d0cadaad4f048b881" },
+    { url = "https://files.pythonhosted.org/packages/44/43/94a2fc5a5af6e87061a5ca9c7ecead3163ea076d77ccccb38c53c701628c/dinkster_supervisor-0.0.19-py3-none-any.whl", hash = "sha256:377202c453f31b06efbe59224eff5ba3656318f40e6dd71b5e83d0b60ec86056" },
 ]
 
 [package.metadata]

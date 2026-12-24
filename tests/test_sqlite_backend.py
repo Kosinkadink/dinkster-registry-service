@@ -16,10 +16,11 @@ import pytest
 import uvicorn
 from blake3 import blake3
 from fastapi.testclient import TestClient
+from sqlalchemy import MetaData
 
 from dinkster_registry_service.app import create_app
 from dinkster_registry_service.artifacts import build_registry_fixture_archive
-from dinkster_registry_service.database import Database
+from dinkster_registry_service.database import Base, Database, create_database_engine
 from dinkster_registry_service.digests import artifact_object_key
 from dinkster_registry_service.indexes import StaticIndexes
 from dinkster_registry_service.object_store import LocalFilesystemObjectStore
@@ -31,11 +32,33 @@ from dinkster_registry_service.settings import ServerSettings
 def _sqlite_client(tmp_path: Path, *, legacy_schema: bool = False) -> Iterator[TestClient]:
     database_url = f"sqlite:///{tmp_path / 'registry.db'}"
     object_store = LocalFilesystemObjectStore(tmp_path / "objects")
+    if legacy_schema:
+        metadata = MetaData()
+        for source_table in Base.metadata.sorted_tables:
+            source_table.to_metadata(metadata)
+        candidates = metadata.tables["release_candidates"]
+        candidates.constraints.difference_update(
+            constraint
+            for constraint in tuple(candidates.constraints)
+            if constraint.name
+            in {
+                "ck_release_candidates_rescan_channel",
+                "ck_release_candidates_blake3_digest",
+            }
+        )
+        engine = create_database_engine(database_url)
+        try:
+            metadata.create_all(engine, tables=[candidates])
+        finally:
+            engine.dispose()
     database = Database(database_url)
     try:
         seed_fixtures(database, object_store)
         if legacy_schema:
             with database.engine.begin() as connection:
+                connection.exec_driver_sql(
+                    "ALTER TABLE release_candidates DROP COLUMN rescan_channel"
+                )
                 for table in ("release_candidates", "releases"):
                     connection.exec_driver_sql(f"ALTER TABLE {table} DROP COLUMN install_locks")
                     connection.exec_driver_sql(f"ALTER TABLE {table} DROP COLUMN scan_engine")

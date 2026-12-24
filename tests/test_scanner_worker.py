@@ -116,7 +116,7 @@ def test_worker_runs_locked_probe_over_http_and_delivery_never_claims(
             "/v1/publish/example-pack/versions/1.2.3",
             headers={"Authorization": f"Bearer {publisher_token}"},
             files={"archive": ("pack.whl", archive, "application/zip")},
-            data={"locks": json.dumps(locks)},
+            data={"locks": json.dumps(locks), "engine": json.dumps(runtime.engine_binding)},
         )
         assert submitted.status_code == 202, submitted.text
         candidate_id = UUID(submitted.json()["candidateId"])

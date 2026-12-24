@@ -78,6 +78,11 @@ class RuntimeFixture:
     engine_version: str
     wheel_origin: str
 
+    @property
+    def engine_binding(self) -> dict[str, str]:
+        row = json.loads((self.mirror / "engine/index.json").read_bytes())[0]
+        return {"commit": row["commit"], "manifestDigest": "sha256:" + row["sha256"]}
+
     def settings(self, root: Path, **values: Any) -> ServerSettings:
         return ServerSettings(
             object_store_root=root / "runtime-store", probe_runtime_mirror=self.mirror, **values
@@ -183,6 +188,10 @@ def build_runtime(root: Path, version: str, wheel_origin: str) -> RuntimeFixture
     directory = root / "base/win-cpu" / windows["id"][7:]
     directory.mkdir(parents=True)
     (directory / "manifest.json").write_bytes(_json(windows))
+    for variant, base_id in base_ids.items():
+        (root / f"base/{variant}/index.json").write_bytes(
+            _json([{"id": base_id, "path": f"base/{variant}/{base_id[7:]}"}])
+        )
     constraints = b""
     engine = {
         "format": "dinkster.engine/1",

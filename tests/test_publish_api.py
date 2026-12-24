@@ -22,6 +22,7 @@ from runtime_fixture import RuntimeFixture
 from sqlalchemy import select
 from test_wheels import wheel_bytes
 
+import dinkster_registry_service.admission as admission_module
 import dinkster_registry_service.scan_execution as scan_execution
 import dinkster_registry_service.scanner_worker as scanner_worker
 from dinkster_registry_service.admission import AdmissionService, LeaseLost
@@ -43,6 +44,13 @@ from dinkster_registry_service.object_store import LocalFilesystemObjectStore, O
 from dinkster_registry_service.principals import PrincipalRepository
 from dinkster_registry_service.seed import FIXTURE_ROOT
 from dinkster_registry_service.settings import ServerSettings
+
+
+@pytest.fixture(autouse=True)
+def default_scan_engine(runtime: RuntimeFixture, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        admission_module, "current_stable_scan_engine", lambda: runtime.engine_binding
+    )
 
 
 def _archive(tmp_path: Path, name: str, *, native: bool = False) -> bytes:
@@ -238,12 +246,20 @@ def test_selected_engine_submission_refuses_missing_dependency_lock(
     assert not (tmp_path / "objects").exists()
 
 
+@pytest.mark.parametrize("explicit", (False, True), ids=("signed-default", "explicit"))
 def test_publish_api_binds_exact_engine_and_rejects_changed_or_malformed_binding(
     tmp_path: Path,
+    runtime: RuntimeFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    explicit: bool,
 ) -> None:
     client, app, token = _client(tmp_path)
     archive = _archive(tmp_path, "locked-pack")
-    binding = {"commit": "a" * 40, "manifestDigest": "sha256:" + "b" * 64}
+    binding = (
+        {"commit": "a" * 40, "manifestDigest": "sha256:" + "b" * 64}
+        if explicit
+        else runtime.engine_binding
+    )
     endpoint = "/v1/publish/locked-pack/versions/1.2.3"
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -258,8 +274,15 @@ def test_publish_api_binds_exact_engine_and_rejects_changed_or_malformed_binding
             data=data,
         )
 
-    submitted = publish(json.dumps(binding))
+    supplied = json.dumps(binding) if explicit else None
+    submitted = publish(supplied)
     assert submitted.status_code == 202, submitted.text
+    assert publish(supplied).json() == submitted.json()
+    monkeypatch.setattr(
+        admission_module,
+        "current_stable_scan_engine",
+        lambda: {**binding, "commit": "c" * 40},
+    )
     assert publish(json.dumps(binding)).json() == submitted.json()
     assert publish(json.dumps({**binding, "commit": "c" * 40})).status_code == 409
     assert publish(None).status_code == 409

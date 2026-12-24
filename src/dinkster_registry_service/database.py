@@ -335,6 +335,11 @@ class ReleaseCandidateRecord(Base):
     __table_args__ = (
         CheckConstraint("kind IN ('upload', 'rescan')", name="ck_release_candidates_kind"),
         CheckConstraint(
+            "rescan_channel IS NULL OR "
+            "(kind = 'rescan' AND rescan_channel = 'stable' AND scan_engine IS NOT NULL)",
+            name="ck_release_candidates_rescan_channel",
+        ),
+        CheckConstraint(
             "status IN ('queued', 'retrying', 'scanning', 'review', "
             "'rejected', 'promoting', 'accepted')",
             name="ck_release_candidates_status",
@@ -371,6 +376,7 @@ class ReleaseCandidateRecord(Base):
     object_key: Mapped[str] = mapped_column(Text)
     install_locks: Mapped[dict[str, Any]] = mapped_column(JSON_STORAGE, default=dict)
     scan_engine: Mapped[dict[str, str] | None] = mapped_column(JSON_STORAGE, nullable=True)
+    rescan_channel: Mapped[str | None] = mapped_column(String(16), nullable=True)
     status: Mapped[str] = mapped_column(String(16))
     status_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -524,6 +530,10 @@ class Database:
                         connection.exec_driver_sql(
                             "ALTER TABLE release_candidates ADD COLUMN set_id CHAR(32) "
                             "REFERENCES release_sets(id)"
+                        )
+                    if table == "release_candidates" and "rescan_channel" not in columns:
+                        connection.exec_driver_sql(
+                            "ALTER TABLE release_candidates ADD COLUMN rescan_channel VARCHAR(16)"
                         )
                 for operation in ("UPDATE", "DELETE"):
                     connection.exec_driver_sql(

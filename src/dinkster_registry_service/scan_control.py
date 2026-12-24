@@ -142,6 +142,7 @@ def scanner_router(service: AdmissionService, token_sha256: str | None) -> APIRo
                 "artifactSize": claimed.declared_size,
                 "attempt": claimed.attempt,
                 "scanEngine": claimed.scan_engine,
+                "rescanChannel": claimed.rescan_channel,
                 "installLocks": claimed.install_locks,
                 "probeSettings": asdict(service.settings.probe_settings()),
             },
@@ -187,7 +188,7 @@ def scanner_router(service: AdmissionService, token_sha256: str | None) -> APIRo
         try:
             wheel = inspect_wheel(data, claimed.pack_name, claimed.version)
             resolved: ProbeDependencies | StageResult
-            if wheel.library or claimed.kind == "rescan":
+            if wheel.library or (claimed.kind == "rescan" and claimed.rescan_channel is None):
                 resolved = ProbeDependencies((), (), ())
             else:
                 with extracted_wheel(data, wheel) as root:
@@ -247,7 +248,9 @@ def scanner_router(service: AdmissionService, token_sha256: str | None) -> APIRo
         )
         if not integrity.blocked:
             wheel = inspect_wheel(data, claimed.pack_name, claimed.version)
-            needs_probe = claimed.kind == "upload" and not wheel.library
+            needs_probe = (
+                claimed.kind == "upload" or claimed.rescan_channel is not None
+            ) and not wheel.library
             if needs_probe != (probe is not None):
                 raise ScannerError(400, "Scanner result has incomplete or unexpected probe stages.")
             if probe is not None and not probe.blocked:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import shutil
@@ -12,9 +13,11 @@ import time
 import zipfile
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from importlib.metadata import version as distribution_version
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -29,10 +32,12 @@ from dinkster_registry.archive_admission import (
 )
 from dinkster_workers.sandbox import ProbeJail
 from fastapi.testclient import TestClient
+from runtime_fixture import RuntimeFixture
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 import dinkster_registry_service.admission as admission_module
+import dinkster_registry_service.scan_engine as engine_module
 import dinkster_registry_service.scan_execution as execution_module
 from dinkster_registry_service.accounts import PublisherIdentity
 from dinkster_registry_service.admission import (
@@ -1757,6 +1762,127 @@ def test_rescan_records_new_evidence_without_changing_bytes(
             )
             == 2
         )
+
+
+@pytest.mark.parametrize("backend", ("sqlite", "postgresql"))
+@pytest.mark.parametrize("historical_pin", (False, True), ids=("null-pin", "unindexed-pin"))
+def test_explicit_stable_rescan_preserves_original_evidence_and_freezes_new_target(
+    tmp_path: Path,
+    runtime: RuntimeFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    backend: str,
+    historical_pin: bool,
+) -> None:
+    database = (
+        request.getfixturevalue("database")
+        if backend == "postgresql"
+        else Database(f"sqlite:///{tmp_path / 'rescan.db'}")
+    )
+    api = next((runtime.mirror / "wheels").glob("dinkster_api-*.whl"))
+    api_bytes = api.read_bytes()
+    payloads: dict[str, bytes] = {}
+    published = []
+    targets = []
+    for commit in ("a" * 40, "b" * 40):
+        document = {
+            "format": "dinkster.engine/1",
+            "repository": "Kosinkadink/Dinkster",
+            "commit": commit,
+            "version": distribution_version("dinkster-api"),
+            "artifacts": [
+                {
+                    "name": api.name,
+                    "size": len(api_bytes),
+                    "sha256": hashlib.sha256(api_bytes).hexdigest(),
+                }
+            ],
+        }
+        data = json.dumps(document).encode()
+        sha = hashlib.sha256(data).hexdigest()
+        path = f"engine/{sha}"
+        payloads[f"{path}/release-manifest.json"] = data
+        payloads[f"{path}/{api.name}"] = api_bytes
+        targets.append({"commit": commit, "manifestDigest": "sha256:" + sha})
+        published.append(
+            {"commit": commit, "sha256": sha, "version": document["version"], "path": path}
+        )
+
+    def read(path: str, limit: int) -> bytes:
+        data = json.dumps(published).encode() if path == "engine/index.json" else payloads[path]
+        assert len(data) <= limit
+        return data
+
+    monkeypatch.setattr(engine_module, "_read_release", read)
+    monkeypatch.setattr(admission_module, "current_stable_scan_engine", lambda: targets[1])
+    try:
+        service = AdmissionService(
+            database,
+            LocalFilesystemObjectStore(tmp_path / "objects"),
+            settings=ServerSettings(),
+        )
+        original_engine = targets[0] if historical_pin else None
+        candidate_id = service.submit(
+            _archive(tmp_path),
+            pack_name="example-pack",
+            version="1.2.3",
+            engine=json.dumps(original_engine).encode() if original_engine else None,
+        )
+        assert service.run_once()
+        assert service.status(candidate_id).status == "accepted", service.status(candidate_id)
+        with database.session() as session:
+            release = session.scalar(select(ReleaseRecord))
+            assert release is not None
+            original_digest = release.artifact_digest
+            original_locks = deepcopy(release.install_locks)
+            original_runs = {
+                run.id: (deepcopy(run.doctor), deepcopy(run.scan), deepcopy(run.provenance))
+                for run in session.scalars(select(ReleaseScanRunRecord))
+            }
+        published.pop(0)
+        rescan_id = service.schedule_rescan("example-pack", "1.2.3", against_current_stable=True)
+        monkeypatch.setattr(admission_module, "current_stable_scan_engine", lambda: targets[0])
+        assert service.status(rescan_id).scan_engine == targets[1]
+        assert service.run_once()
+        assert service.status(rescan_id).status == "accepted", service.status(rescan_id)
+        with database.session() as session:
+            release = session.scalar(select(ReleaseRecord))
+            assert release is not None
+            assert release.scan_engine == original_engine
+            assert release.artifact_digest == original_digest
+            assert release.install_locks == original_locks
+            rescan = session.scalar(
+                select(ReleaseScanRunRecord).where(ReleaseScanRunRecord.stage == "rescan")
+            )
+            assert rescan is not None and rescan.accepted
+            assert rescan.scan["engine"] == targets[1]
+            assert rescan.scan["channel"] == "stable"
+            assert rescan.scan["candidateId"] == str(rescan_id)
+            probe = session.scalar(
+                select(ReleaseScanRunRecord).where(
+                    ReleaseScanRunRecord.candidate_id == rescan_id,
+                    ReleaseScanRunRecord.stage == "executable_probe",
+                )
+            )
+            assert probe is not None and probe.accepted
+            for run_id, evidence in original_runs.items():
+                run = session.get(ReleaseScanRunRecord, run_id)
+                assert run is not None
+                assert (run.doctor, run.scan, run.provenance) == evidence
+        missing_target_id = service.schedule_rescan(
+            "example-pack", "1.2.3", against_current_stable=True
+        )
+        assert service.run_once()
+        failed = service.status(missing_target_id)
+        assert failed.status == "rejected"
+        assert any(finding.code == "probe.engine-unavailable" for finding in failed.findings)
+        with database.session() as session:
+            release = session.scalar(select(ReleaseRecord))
+            assert release is not None and release.state == "active"
+            assert release.scan_engine == original_engine
+    finally:
+        if backend == "sqlite":
+            database.dispose()
 
 
 def _assert_reviewed_rescan_decision(

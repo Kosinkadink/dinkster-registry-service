@@ -542,6 +542,7 @@ def test_static_only_pinned_install_imports_library_and_refuses_pack_requirement
             version="1.2.3",
             publisher="dinkster",
             locks=json.dumps(locks).encode(),
+            engine=json.dumps(runtime.engine_binding).encode(),
         )
         assert service.run_once()
         assert service.status(candidate).status == "accepted", service.status(candidate)

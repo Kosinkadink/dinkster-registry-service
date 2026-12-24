@@ -6,9 +6,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from dinkster_supervisor import environment_artifacts, environment_channel_signatures
+from dinkster_supervisor.environment_channel_signatures import sign_channel
+from dinkster_supervisor.environment_downloads import read_metadata
 from runtime_fixture import RuntimeFixture
 
 import dinkster_registry_service.scan_engine as engine_module
+import dinkster_registry_service.scan_runtime as runtime_module
 from dinkster_registry_service.scan_engine import ScanEngineError, stage_scan_api
 from dinkster_registry_service.scan_runtime import scan_catalog
 from dinkster_registry_service.settings import ServerSettings
@@ -161,3 +166,45 @@ def test_selected_api_refuses_changed_manifest_or_escaping_local_wheel(tmp_path:
 def test_local_engine_override_is_forbidden_outside_development(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="only in development"):
         ServerSettings(environment="production", probe_engine_release=tmp_path)
+
+
+def test_stable_rescan_selection_requires_authenticated_channel_and_never_falls_back(
+    runtime: RuntimeFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = Ed25519PrivateKey.generate()
+    public = key.public_key().public_bytes_raw()
+    monkeypatch.setattr(
+        environment_channel_signatures,
+        "CHANNEL_KEYS",
+        {"sha256:" + hashlib.sha256(public).hexdigest(): public},
+    )
+    document = json.loads((runtime.mirror / "channels/main.json").read_bytes())
+    document["base"] = {"linux-cpu": document["base"]["linux-cpu"]}
+    envelope = sign_channel(document, "stable", key)
+
+    def read(origin: str, path: str) -> bytes:
+        if path == "channels/stable.json":
+            return envelope
+        return read_metadata(origin, path)
+
+    monkeypatch.setattr(environment_artifacts, "read_metadata", read)
+    monkeypatch.setattr(runtime_module, "ENGINE_ORIGIN", str(runtime.mirror))
+    assert runtime_module.current_stable_scan_engine() == runtime.engine_binding
+    for invalid_envelope in (
+        json.dumps(document).encode(),
+        sign_channel(document, "nightly", key),
+        envelope.replace(b'"minimumDesktopVersion":"0.0.0"', b'"minimumDesktopVersion":"1.0.0"'),
+    ):
+        envelope = invalid_envelope
+        with pytest.raises(ValueError, match="valid trusted channel"):
+            runtime_module.current_stable_scan_engine()
+    with pytest.raises(ScanEngineError, match="exact scan engine"):
+        scan_catalog(
+            None, {"linux-cpu": {"baseId": runtime.base_ids["linux-cpu"]}}, mirror=runtime.mirror
+        )
+    with pytest.raises(ScanEngineError, match="matching commit and manifest identity"):
+        scan_catalog(
+            {"commit": "f" * 40, "manifestDigest": "sha256:" + "f" * 64},
+            {"linux-cpu": {"baseId": runtime.base_ids["linux-cpu"]}},
+            mirror=runtime.mirror,
+        )
