@@ -239,6 +239,7 @@ class StaticIndexes:
                 "library": wheel["library"],
                 "installLocks": locks,
                 "requires": release.manifest.get("pythonRequirements", []),
+                "dependencies": release.manifest.get("dependencies"),
             }
             packs.append(entry)
             if not library:

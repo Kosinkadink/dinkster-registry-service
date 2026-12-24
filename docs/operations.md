@@ -46,6 +46,15 @@ If-None-Match support. Copy static directories unchanged; schema discovery needs
 no dynamic routes. Clients with stale catalogs must refuse missing versions,
 not substitute another release.
 
+Static release rows include each manifest's `dependencies` as
+`[{"packName": "provider", "versionRange": ">=2,<3"}]`, or `[]` when there are
+none. Missing stored dependency metadata is exposed as `null`, not an empty
+list; dependency-aware clients refuse it. Before releasing an engine that
+requires this field, complete the web rollout, rebuild indexes and verify public
+rows for existing active releases.
+Deploying new code alone does not regenerate stored indexes, and old web
+replicas can still write rows without the field during a rolling deployment.
+
 ## Scanner provisioning
 
 Follow [production deployment](deployment.md) for secret separation, migration,
