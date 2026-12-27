@@ -28,6 +28,8 @@ from dinkster_schema import (
     reserved_root,
 )
 from dinkster_workers.manifest import load_manifest
+from dinkster_workers.pack_lock import PackLock
+from dinkster_workers.provision import ProvisionError
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import Version
@@ -73,7 +75,7 @@ from .principals import PrincipalRepository
 from .release_sets import clean_one_set, queue_set_cleanup, settle_one_set
 from .scan_engine import parse_scan_engine
 from .scan_execution import ProbeDependencies, run_prepared_probe
-from .scan_runtime import current_stable_scan_engine
+from .scan_runtime import current_stable_scan_engine, probe_variant
 from .scanner_lifecycle import MachineUnavailable, ScannerLifecycle, ScannerMachines
 from .security_publication import SecurityPublication
 from .security_repository import (
@@ -483,6 +485,7 @@ class AdmissionService:
                     declared_size=artifact.size,
                     object_key=artifact.object_key,
                     scan_engine=target if against_current_stable else release.scan_engine,
+                    install_locks=release.install_locks if against_current_stable else {},
                     rescan_channel="stable" if against_current_stable else None,
                     status="queued",
                     status_reason=None,
@@ -1588,13 +1591,17 @@ class AdmissionService:
         self,
         requirements: set[str],
         dependencies: list[DependencyRelease] | None = None,
+        retained: PackLock | None = None,
     ) -> tuple[tuple[tuple[str, bytes], ...], set[str]]:
         with self.database.session() as session:
             catalog = dependency_releases(session) if dependencies is None else dependencies
             libraries = {canonicalize_name(release.name) for release in catalog}
+            pins = {pkg.name: pkg for pkg in retained.packages} if retained else {}
             available: dict[str, list[DependencyRelease]] = {name: [] for name in libraries}
             for release in catalog:
                 name = canonicalize_name(release.name)
+                if retained and (name not in pins or pins[name].version != release.version):
+                    continue
                 if release.available:
                     available[name].append(release)
             for releases in available.values():
@@ -1606,6 +1613,13 @@ class AdmissionService:
                     wheel, data = release.read(self.object_store)
                     if not wheel.library:
                         raise ValueError(f"Requirement {name!r} names a pack, not a library.")
+                    if retained and not any(
+                        item.filename == wheel.filename
+                        and item.sha256 == wheel.sha256
+                        and item.size == len(data)
+                        for item in pins[name].wheels
+                    ):
+                        raise ValueError(f"Retained lock differs from verified library {name!r}.")
                     if any(Requirement(value).url is not None for value in wheel.requirements):
                         raise ValueError(
                             f"Library {name!r} dependencies must use the package index."
@@ -1671,17 +1685,32 @@ class AdmissionService:
             return tuple(wheels), {release.binding for release in selected.values()}
 
     def _resolve_probe_dependencies(
-        self, root: Path, set_id: UUID | None = None, *, part: str | None = None
+        self, root: Path, claim: CandidateClaim, *, part: str | None = None
     ) -> ProbeDependencies:
         manifest_path = root / "dinkster-pack.toml"
         manifest = load_manifest(manifest_path, part=part)
+        retained = None
+        if claim.kind == "rescan" and claim.install_locks:
+            variant = probe_variant(claim.install_locks)
+            binding = claim.install_locks[variant]
+            if part is not None:
+                binding = binding.get("parts", {}).get(part)
+                if not binding:
+                    raise ValueError(f"Missing retained lock for part {part!r}.")
+            retained = PackLock.from_json(self._probe_lock(claim, variant, binding))
+            if (
+                retained.pack != manifest.name
+                or retained.variant != variant
+                or retained.part != part
+            ):
+                raise ValueError("Retained dependency lock pack, variant or part differs.")
         pending = list(manifest.dependencies)
         selected: dict[str, str] = {}
         bindings: set[str] = set()
         requirements = set(manifest.requires_for("cpu"))
         helpers = []
         with self.database.session() as session:
-            catalog = dependency_releases(session, set_id)
+            catalog = dependency_releases(session, claim.set_id)
             while pending:
                 dependency = pending.pop(0)
                 if dependency.pack in selected:
@@ -1711,7 +1740,7 @@ class AdmissionService:
                     pending.extend(helper.dependencies)
                     requirements.update(helper.requires_for("cpu"))
                 helpers.append(data)
-        wheels, library_bindings = self._probe_library_wheels(requirements, catalog)
+        wheels, library_bindings = self._probe_library_wheels(requirements, catalog, retained)
         return ProbeDependencies(
             tuple(helpers),
             wheels,
@@ -1720,10 +1749,10 @@ class AdmissionService:
         )
 
     def probe_dependencies(
-        self, root: Path, set_id: UUID | None = None
+        self, root: Path, claim: CandidateClaim
     ) -> ProbeDependencies | StageResult:
         try:
-            dependencies = self._resolve_probe_dependencies(root, set_id)
+            dependencies = self._resolve_probe_dependencies(root, claim)
             manifest = load_manifest(root / "dinkster-pack.toml")
             parts = []
             for selected in manifest.parts:
@@ -1731,11 +1760,11 @@ class AdmissionService:
                 parts.append(
                     (
                         selected.part,
-                        self._resolve_probe_dependencies(root, set_id, part=selected.part),
+                        self._resolve_probe_dependencies(root, claim, part=selected.part),
                     )
                 )
             return replace(dependencies, parts=tuple(parts))
-        except (ValueError, ObjectStoreError, FileNotFoundError) as exc:
+        except (ValueError, ProvisionError, ObjectStoreError, FileNotFoundError) as exc:
             return StageResult(
                 (
                     AdmissionFinding(
@@ -1744,19 +1773,25 @@ class AdmissionService:
                 )
             )
 
+    def _probe_lock(self, claim: CandidateClaim, variant: str, binding: dict[str, Any]) -> bytes:
+        key = (
+            lock_object_key(binding["digest"])
+            if claim.kind == "rescan"
+            else quarantine_lock_key(claim.id, variant)
+        )
+        data = self.object_store.read(key, max_size=MAX_LOCK_SIZE)
+        if len(data) != binding["size"] or artifact_digest(data) != binding["digest"]:
+            raise ValueError(f"{variant}: submitted dependency lock bytes changed")
+        return data
+
     def probe_install_locks(self, claim: CandidateClaim) -> dict[str, bytes]:
-        locks = {}
-        for variant, binding in iter_install_locks(claim.install_locks):
-            data = self.object_store.read(
-                quarantine_lock_key(claim.id, variant), max_size=MAX_LOCK_SIZE
-            )
-            if len(data) != binding["size"] or artifact_digest(data) != binding["digest"]:
-                raise ValueError(f"{variant}: submitted dependency lock bytes changed")
-            locks[variant] = data
-        return locks
+        return {
+            variant: self._probe_lock(claim, variant, binding)
+            for variant, binding in iter_install_locks(claim.install_locks)
+        }
 
     def _probe_with_dependencies(self, root: Path, claim: CandidateClaim) -> StageResult:
-        dependencies = self.probe_dependencies(root, claim.set_id)
+        dependencies = self.probe_dependencies(root, claim)
         if isinstance(dependencies, StageResult):
             return dependencies
         try:

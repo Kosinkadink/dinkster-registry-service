@@ -38,6 +38,13 @@ def current_stable_scan_engine() -> dict[str, str]:
     return binding
 
 
+def probe_variant(bindings: dict[str, dict[str, Any]]) -> str:
+    for name in ("linux-cpu", "cpu"):
+        if name in bindings:
+            return name
+    raise ScanEngineError("missing CPU base binding for the admission probe")
+
+
 def scan_catalog(
     engine: dict[str, str] | None,
     bindings: dict[str, dict[str, Any]],
@@ -106,10 +113,7 @@ def scan_catalog(
             break
         else:
             raise ScanEngineError(f"missing matching base {base_id} for {variant}")
-    cpu_variant = next((name for name in ("linux-cpu", "cpu") if name in bases), None)
-    if cpu_variant is None:
-        raise ScanEngineError("missing CPU base binding for the admission probe")
-    variant = cpu_variant
+    variant = probe_variant(bindings)
     index = json.loads(read("engine/index.json"))
     if not isinstance(index, list):
         raise ScanEngineError("engine index must contain release objects")

@@ -67,7 +67,12 @@ docker compose exec -T registry dinkster-registry rescan --pack example-pack --v
 
 The service authenticates Stable before enqueueing, then freezes its exact engine
 commit and manifest digest on a new candidate. Channel changes do not retarget
-that candidate. `status` reports `rescanChannel` and `scanEngine`; its separate
+that candidate. For locked releases, the probe replays the published CPU lock
+for each execution part. Registry libraries must still be active, match the
+locked wheels and satisfy all requirements. A newer compatible release cannot
+replace a missing or yanked pin. New uploads still resolve independently.
+
+`status` reports `rescanChannel` and `scanEngine`; its separate
 scan results also record the target and candidate ID. Original release pins,
 locks, scan results, and archive bytes remain unchanged, including NULL or
 no-longer-indexed historical pins. Missing exact probe targets fail rather than

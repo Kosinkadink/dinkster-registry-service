@@ -14,7 +14,6 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from uuid import UUID
 
 import pytest
 from dinkster_registry.archive_admission import StageResult
@@ -23,7 +22,11 @@ from runtime_fixture import RuntimeFixture
 from sqlalchemy import select
 
 import dinkster_registry_service.scan_control as scan_control
-from dinkster_registry_service.admission import AdmissionService, quarantine_object_key
+from dinkster_registry_service.admission import (
+    AdmissionService,
+    CandidateClaim,
+    quarantine_object_key,
+)
 from dinkster_registry_service.app import create_app
 from dinkster_registry_service.artifacts import build_registry_fixture_archive
 from dinkster_registry_service.database import (
@@ -219,9 +222,9 @@ def test_scanner_dependency_transfer_uses_verified_public_bytes_and_live_assignm
         original = AdmissionService.probe_dependencies
 
         def expire(
-            self: AdmissionService, root: Path, set_id: UUID | None = None
+            self: AdmissionService, root: Path, claim: CandidateClaim
         ) -> ProbeDependencies | StageResult:
-            result = original(self, root, set_id)
+            result = original(self, root, claim)
             with database.session() as session, session.begin():
                 candidate = session.get(ReleaseCandidateRecord, candidate_id)
                 assert candidate is not None
@@ -463,6 +466,7 @@ def test_manifest_publisher_matches_authenticated_publisher(
 def test_static_only_pinned_install_imports_library_and_refuses_pack_requirement(
     tmp_path: Path,
     runtime: RuntimeFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     database = Database(f"sqlite:///{tmp_path / 'catalog.db'}")
     store = LocalFilesystemObjectStore(tmp_path / "objects")
@@ -498,7 +502,7 @@ def test_static_only_pinned_install_imports_library_and_refuses_pack_requirement
         shutil.copytree(FIXTURE_ROOT / "example-pack", source)
         manifest = source / "dinkster-pack.toml"
         manifest.write_text(
-            manifest.read_text().replace("[pack]\n", '[pack]\nrequires = ["demo-core==1.2.3"]\n')
+            manifest.read_text().replace("[pack]\n", '[pack]\nrequires = ["demo-core>=1,<2"]\n')
         )
         nodes = source / "nodes.py"
         nodes.write_text("from demo_core import ANSWER\nassert ANSWER == 42\n" + nodes.read_text())
@@ -513,7 +517,7 @@ def test_static_only_pinned_install_imports_library_and_refuses_pack_requirement
                     "pack": "example-pack",
                     "variant": variant,
                     "requiresPython": ">=3.12",
-                    "requirements": ["demo-core==1.2.3"],
+                    "requirements": ["demo-core>=1,<2"],
                     "indexes": [f"{origin}/static/{variant}/simple"],
                     "packages": [
                         {
@@ -605,6 +609,34 @@ def test_static_only_pinned_install_imports_library_and_refuses_pack_requirement
         )
         assert installed.stdout.strip() == "1.2.3 1.2.3 42"
         assert requests and all(path.startswith("/static/") for path in requests)
+        newer = wheel_bytes(
+            name="demo-core",
+            package="demo_core",
+            version="1.3.0",
+            library=True,
+            requirements=(),
+            extra={"demo_core/__init__.py": b"ANSWER = 7\n"},
+        )
+        upgrade = service.submit(newer, pack_name="demo-core", version="1.3.0")
+        assert service.run_once()
+        assert service.status(upgrade).status == "accepted"
+        monkeypatch.setattr(
+            "dinkster_registry_service.admission.current_stable_scan_engine",
+            lambda: runtime.engine_binding,
+        )
+        rescan = service.schedule_rescan("example-pack", "1.2.3", against_current_stable=True)
+        assert service.run_once()
+        assert service.status(rescan).status == "accepted", service.status(rescan)
+        with database.session() as session, session.begin():
+            original = session.scalars(
+                select(ReleaseRecord).where(
+                    ReleaseRecord.artifact_digest == artifact_digest(library)
+                )
+            ).one()
+            original.state = "yanked"
+        unavailable = service.schedule_rescan("example-pack", "1.2.3", against_current_stable=True)
+        assert service.run_once()
+        assert service.status(unavailable).reason == "probe.pack-dependencies-unavailable"
         bad = wheel_bytes(
             name="bad-library",
             package="bad_library",
