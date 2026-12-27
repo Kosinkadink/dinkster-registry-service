@@ -423,8 +423,14 @@ def test_concurrent_rebuilds_cannot_overwrite_newer_catalog(
         ]
 
 
+@pytest.mark.parametrize(
+    "dependencies", [None, [], [{"packName": "provider", "versionRange": ">=2,<3"}]]
+)
 def test_sqlite_rebuild_is_deterministic_and_excludes_quarantined_releases(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    dependencies: list[dict[str, str]] | None,
 ) -> None:
     database = Database(f"sqlite:///{tmp_path / 'catalog.db'}")
     store = LocalFilesystemObjectStore(tmp_path / "objects")
@@ -438,8 +444,19 @@ def test_sqlite_rebuild_is_deterministic_and_excludes_quarantined_releases(
             )
             assert catalog_release is not None
             catalog_release.state = "quarantined"
+            example = session.scalar(
+                select(ReleaseRecord).join(PackRecord).where(PackRecord.name == "example-pack")
+            )
+            assert example is not None
+            manifest = dict(example.manifest)
+            manifest.pop("dependencies", None)
+            if dependencies is not None:
+                manifest["dependencies"] = dependencies
+            example.manifest = manifest
         indexes = StaticIndexes(database, store, "http://testserver")
         assert indexes.rebuild() == 1
+        release = json.loads(store.read("static/packs/example-pack/index.json"))["items"][0]
+        assert release["dependencies"] == dependencies
         before = store.read("static/packs/index.json")
         monkeypatch.setenv("DINKSTER_PUBLIC_BASE_URL", "http://testserver")
         monkeypatch.setattr(
