@@ -1,16 +1,35 @@
 # Local development
 
 Use Python 3.12 and uv. Dependencies are public; no repository token is needed.
-The fixture Compose setup is in the [README](../README.md#run-locally).
+Start with the [temporary SQLite catalog](../README.md#run-locally) for a
+client check. Use a fresh shell for each setup below so the database and
+object store always belong to the same instance.
+
+## Compose fixture catalog
+
+Use Docker with Compose on an isolated development host. The scanner is
+privileged and the API binds a host port on all interfaces. Start with a new
+Compose project and disposable volumes. From the repository root:
+
+```sh
+env -u GH_TOKEN -u GITHUB_TOKEN uv sync --frozen
+DOCKER_BUILDKIT=1 docker compose up --build --wait
+uv run --frozen python conformance/run.py http://127.0.0.1:18041
+```
+
+After checking the fixture, `docker compose down --volumes` removes that
+project's containers and data. Do not use it on a registry you want to keep.
 
 ## SQLite
 
 ```sh
 uv sync --frozen
+mkdir -p registry-data
 uv run dinkster-registry admin --database-url sqlite:///registry-data/registry.db add-user local --operator
 uv run dinkster-registry admin --database-url sqlite:///registry-data/registry.db add-publisher local --owner local
 DINKSTER_DATABASE_URL=sqlite:///registry-data/registry.db \
   DINKSTER_OBJECT_STORE_ROOT=registry-data/objects \
+  DINKSTER_PUBLIC_BASE_URL=http://127.0.0.1:8791 \
   uv run dinkster-registry serve --host 127.0.0.1 --port 8791
 ```
 

@@ -5,21 +5,25 @@ browses the catalog, resolves a node provider, verifies conditional GET, and
 downloads an artifact whose BLAKE3 digest and size match its ticket. This same
 runner is the acceptance gate for PostgreSQL and SQLite deployments.
 
+Start the [local fixture catalog](../README.md#run-locally), then run this
+from the repository root in another terminal. Use the server's configured
+public base URL if you changed the port.
+
 ```sh
-uv run python conformance/run.py http://127.0.0.1:8000
+uv run --frozen python conformance/run.py http://127.0.0.1:8791
 ```
 
-For SQLite, set `DINKSTER_DATABASE_URL=sqlite:///.data/conformance.db` for both
-`seed` and `serve`; no migration command is needed because the service creates
-the SQLite schema on first open.
+All four checks should print `PASS`. If the catalog has extra packages, use
+a fresh fixture database or the release mode below. The runner does not seed
+or reset the server.
 
 ## Published release catalog
 
-Production does not need fixture packs. Supply the exact `official-packs.lock`
-from the release whose unchanged ZIPs were accepted by the deployed scanner:
+For a release catalog, supply the exact `official-packs.lock` matching the
+artifacts accepted by its scanner. This example targets a local catalog:
 
 ```sh
-uv run python conformance/run.py https://registry.dinkster.org \
+uv run --frozen python conformance/run.py http://127.0.0.1:8791 \
   --release-lock /path/to/official-packs.lock
 ```
 
