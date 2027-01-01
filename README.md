@@ -1,28 +1,47 @@
 # Dinkster Registry
 
-FastAPI service for publishing, browsing and downloading Dinkster node packs
-and library wheels. Hosted catalogs use PostgreSQL and object storage;
-self-hosted catalogs can use SQLite and local files.
+This FastAPI service hosts node packs and library wheels for
+[Dinkster](https://github.com/Kosinkadink/Dinkster). To install Dinkster or use
+packs, start with the main project. Run this service to develop the registry,
+test a client or maintain your own catalog.
+
+Clients can browse releases, find a pack by node type and download an artifact
+with a digest to verify. Publishing is separate: a scanner checks submitted
+artifacts before they appear in the catalog.
 
 ## Run locally
 
-Install Python 3.12, uv and Docker with Compose, then run the fixture catalog:
+Use Python 3.12 and uv from the repository root in a POSIX shell. This example
+creates a temporary SQLite catalog and object store. It needs no Docker,
+publisher account or cloud storage. Choose a free port and keep the server
+on loopback.
 
 ```sh
 env -u GH_TOKEN -u GITHUB_TOKEN uv sync --frozen
-DOCKER_BUILDKIT=1 docker compose up --build --wait
-uv run python conformance/run.py http://127.0.0.1:18041
+fixture=$(mktemp -d) || exit 1
+export DINKSTER_DATABASE_URL="sqlite:///$fixture/catalog.db"
+export DINKSTER_OBJECT_STORE_ROOT="$fixture/objects"
+export DINKSTER_PUBLIC_BASE_URL=http://127.0.0.1:8791
+uv run --frozen dinkster-registry seed
+uv run --frozen dinkster-registry serve --host 127.0.0.1 --port 8791
 ```
 
-The API is at `http://127.0.0.1:18041`. When finished, remove the disposable
-fixture database and containers:
+Open <http://127.0.0.1:8791/docs> to explore the API. In a second terminal
+at the repository root, run the [HTTP checks](conformance/README.md):
 
 ```sh
-docker compose down --volumes --remove-orphans --rmi local
+uv run --frozen python conformance/run.py http://127.0.0.1:8791
 ```
 
-For a SQLite setup or a real admission exercise, see
-[local development](docs/development.md).
+Expect four `PASS` lines for browsing, node lookup, cache validation and a
+verified download. Stop the server with Ctrl+C. The first shell's `$fixture`
+directory contains only this example's data; discard it when finished.
+Close that shell to clear its database and storage settings.
+
+Seeding bypasses admission. For PostgreSQL, Docker Compose and a real
+[admission exercise](docs/development.md#exercise-admission), use an isolated
+development machine. The Compose scanner runs privileged and the registry
+port is published on the host.
 
 ## Reference and operating notes
 
