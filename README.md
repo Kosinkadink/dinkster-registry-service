@@ -1,13 +1,17 @@
 # Dinkster Registry
 
 This FastAPI service hosts node packs and library wheels for
-[Dinkster](https://github.com/Kosinkadink/Dinkster). To install Dinkster or use
-packs, start with the main project. Run this service to develop the registry,
-test a client or maintain your own catalog.
+[Dinkster](https://github.com/Kosinkadink/Dinkster). Clients can find a pack
+by node type, browse its releases and verify downloads against a BLAKE3 digest.
 
-Clients can browse releases, find a pack by node type and download an artifact
-with a digest to verify. Publishing is separate: a scanner checks submitted
-artifacts before they appear in the catalog.
+- To install Dinkster or use packs, start with the
+  [Dinkster guide](https://github.com/Kosinkadink/Dinkster/blob/main/README.md).
+- To publish a pack, follow [Submit a node pack](https://github.com/Kosinkadink/Dinkster/blob/main/docs/registry-submission.md).
+  Claim a publisher name and create a scoped token in your Dinkster account.
+  The scanner checks submissions before publication. Passing those checks
+  does not guarantee a pack is safe.
+- To test a client, contribute to the registry or host a catalog, run the
+  local example below.
 
 ## Run locally
 
@@ -50,3 +54,14 @@ port is published on the host.
 - [Publishing, index recovery and scanner operations](docs/operations.md).
 - [Production deployment](docs/deployment.md).
 - [Signed release notices and independent trust](SECURITY-NOTICES.md).
+
+## Acknowledgements
+
+- [bubblewrap](https://github.com/containers/bubblewrap) isolates the Linux
+  probe that loads submitted packs. [uv](https://docs.astral.sh/uv/) installs
+  Python dependencies for the probe.
+- The registry serves wheels through the
+  [simple repository API](https://packaging.python.org/en/latest/specifications/simple-repository-api/)
+  and compares versions using [PEP 440](https://peps.python.org/pep-0440/).
+- [BLAKE3](https://github.com/BLAKE3-team/BLAKE3) supplies the content digests
+  for pack artifacts and installation locks.
