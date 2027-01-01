@@ -1402,6 +1402,7 @@ class AdmissionService:
         )
         if current is None or Version(release.version) >= Version(current.version):
             pack.latest_version = release.version
+            pack.display_name = release.manifest.get("displayName", pack.display_name)
         pack.updated_at = now
         candidate.status = "accepted"
         candidate.status_reason = None

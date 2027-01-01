@@ -1128,6 +1128,56 @@ def test_declared_pack_version_matches_submission_and_retains_engine_range(
         assert release.manifest["dinkster"] == ">=5,<6"
 
 
+def test_current_release_updates_catalog_presentation(
+    database: Database, database_url: str, tmp_path: Path
+) -> None:
+    principals = PrincipalRepository(database)
+    principals.register_user("operator")
+    principals.register_publisher("dinkster", "operator", datetime.now(UTC).isoformat())
+    service = _service(database, tmp_path)
+    client = _client(database_url, tmp_path / "objects")
+    source = _fixture_source(tmp_path)
+    manifest = source / "dinkster-pack.toml"
+    original = manifest.read_text()
+
+    def publish(version: str, presentation: str) -> None:
+        manifest.write_text(
+            original.replace("[pack]\n", f'[pack]\nversion = "{version}"\nengine = ">=0"\n')
+            + presentation
+        )
+        candidate = service.submit(
+            build_registry_fixture_archive(source),
+            pack_name="example-pack",
+            version=version,
+            publisher="dinkster",
+        )
+        assert service.run_once(deliver_indexes=False)
+        assert service.status(candidate).status == "accepted"
+
+    publish("1.0", '\n[pack.presentation]\ndisplay_name = "First Label"\n')
+    assert client.get("/v1/packs/example-pack").json()["displayName"] == "First Label"
+    publish("1.10", '\n[pack.presentation]\ndisplay_name = "Current Label"\n')
+    publish("1.9", '\n[pack.presentation]\ndisplay_name = "Older Label"\n')
+    publish("1.11", '\n[pack.presentation]\nabbr = "Badge"\n')
+    publish("1.12", '\n[pack.presentation]\ndisplay_name = "' + "x" * 201 + '"\n')
+    publish("1.13", "")
+    service.indexes.rebuild()
+    detail = client.get("/v1/packs/example-pack").json()
+    assert detail["latestVersion"] == "1.13"
+    assert detail["displayName"] == "Current Label"
+    assert client.get("/v1/packs?q=First%20Label").json()["items"] == []
+    assert (
+        client.get("/v1/packs?q=Current%20Label").json()["items"][0]["displayName"]
+        == "Current Label"
+    )
+    providers = client.get("/v1/nodes/example-pack.resize/providers").json()["providers"]
+    assert providers[0]["displayName"] == "Current Label"
+    assert (
+        client.get("/static/schemas/index.json").json()["items"][0]["displayName"]
+        == "Current Label"
+    )
+
+
 @pytest.mark.parametrize("publisher", (None, "dinkster"))
 def test_official_claims_require_registry_publisher_and_keep_exact_ids(
     database: Database, tmp_path: Path, publisher: str | None
