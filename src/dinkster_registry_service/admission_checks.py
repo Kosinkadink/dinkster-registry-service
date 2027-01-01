@@ -8,7 +8,7 @@ from uuid import UUID
 from dinkster_registry.archive_admission import AdmissionFinding, StageResult
 from dinkster_registry.archive_admission import run_manifest_admission as check_archive_manifest
 from dinkster_schema import claims_conflict
-from dinkster_workers.manifest import load_manifest
+from dinkster_workers.manifest import load_manifest, load_pack_presentation
 from packaging.requirements import Requirement
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.utils import canonicalize_name
@@ -157,6 +157,12 @@ def run_manifest_admission(
     metadata = result.data
     try:
         manifest = load_manifest(root / "dinkster-pack.toml")
+        if manifest.presentation is not None:
+            # Read without the pack-name fallback used for badge-only presentations.
+            presentation = load_pack_presentation(manifest.path)
+            label = presentation.display_name.strip() if presentation else ""
+            if label and len(label) <= 200 and label.isprintable():
+                metadata["displayName"] = label
         if manifest.publisher and manifest.publisher != publisher:
             return StageResult(
                 (
