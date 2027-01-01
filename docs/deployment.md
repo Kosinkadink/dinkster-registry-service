@@ -46,7 +46,7 @@ Required Fly secrets, never committed or placed in command arguments:
 
 | Name | Purpose |
 | --- | --- |
-| `DINKSTER_DATABASE_URL` | Named service Writer on MPG database `dinkster-registry` |
+| `DINKSTER_DATABASE_URL` | Registry runtime role on production RDS, with verified TLS |
 | `S3_ENDPOINT_URL` | Cloudflare account R2 S3 endpoint |
 | `S3_BUCKET` | `dinkster-registry` |
 | `S3_ACCESS_KEY_ID` | Scoped R2 credential |
@@ -100,15 +100,21 @@ are allowed for the first real deployment; absent or unrecognized status is
 reported as `Unknown`. Presence alone does not prove credential validity or
 cursor entropy: normal production startup and live acceptance still apply.
 
-`scripts/migrate_image.py --image <digest>` reads the approved cluster inventory
-and short-lived `fly-user` credentials through the authenticated MPG API. It
-opens a bounded loopback-only MPG proxy and runs Alembic from that exact image
-in a host-networked container. The URL is supplied by environment name, not as
-an argument; output redacts URLs, passwords and Fly tokens. Cleanup stops the
-owned proxy/container on failure and timeout. No administrator app secret is
-installed. The runtime keeps its separate Writer credential. Database schema
-changes must remain compatible with the previous image: image rollback does
-not reverse migrations or delete published data.
+The Fly release command runs `python -m dinkster_registry_service.check_schema` from the candidate
+image before rolling the web Machines. It uses the existing runtime credential
+in a read-only transaction. The production RDS host, verified TLS, database,
+session role and single Alembic head must match. No database owner credential
+belongs in Fly or GitHub Actions. A failed check is not permission to migrate.
+
+For a schema change, separately authorize an operator on an approved network.
+Verify a current restorable backup, the running Machine digests and rollback
+image availability. Confirm the production target and previous revision before
+running Alembic from the reviewed image as `dinkster-registry-owner`, using
+`postgresql+psycopg`, `sslmode=verify-full` and the bundled regional CA.
+Use a private session, bounded lock and statement timeouts and an explicit
+target revision. Verify the resulting schema before rollout. Keep migrations
+compatible with the previous image: rollback restores code, not data. Do not
+queue explicit Stable rescans until the separate scanner supports them.
 
 `scripts/deploy_image.py` snapshots the last deployed immutable image and
 private remote configuration, then runs `flyctl deploy --image <digest>` with

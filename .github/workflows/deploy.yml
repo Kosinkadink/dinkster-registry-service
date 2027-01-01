@@ -102,10 +102,6 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a") as output:
               output.write(f"FLY_IMAGE_INDEX={index}\nFLY_IMAGE={runtime}\n")
           PY
-      - name: Migrate with short-lived administrator credentials
-        env:
-          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
-        run: python3 scripts/migrate_image.py --image "$FLY_IMAGE"
       - name: Deploy both replicas with health checks and rollback
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
