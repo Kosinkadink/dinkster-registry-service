@@ -101,6 +101,12 @@ def _parser() -> argparse.ArgumentParser:
     yank.add_argument("version")
     yank.add_argument("--reason", required=True)
 
+    yank_pack = admin_commands.add_parser(
+        "yank-pack", help="withdraw all active versions of a pack"
+    )
+    yank_pack.add_argument("pack")
+    yank_pack.add_argument("--reason", required=True)
+
     add_user = admin_commands.add_parser("add-user", help="register a user id")
     add_user.add_argument("user")
     add_user.add_argument("--operator", action="store_true")
@@ -185,6 +191,14 @@ def main() -> None:
                     args.pack, args.version, reason=args.reason
                 )
                 print(f"yanked {args.pack} {args.version}; public indexes rebuilt")
+            elif args.admin_command == "yank-pack":
+                count = AdmissionService(
+                    database, settings.create_object_store(), settings=settings
+                ).yank_pack(args.pack, reason=args.reason)
+                if count:
+                    print(f"yanked {count} releases of {args.pack}; public indexes rebuilt")
+                else:
+                    print(f"no active releases of {args.pack}; nothing changed")
             elif args.admin_command == "add-user":
                 principals.register_user(args.user)
                 if args.operator:
