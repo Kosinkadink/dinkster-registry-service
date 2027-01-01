@@ -38,6 +38,19 @@ uv run dinkster-registry rebuild-indexes
 uv run dinkster-registry admin yank example-pack 1.2.3 --reason "Replaced by separate packs."
 ```
 
+To withdraw all currently active versions together, use the operator CLI:
+
+```sh
+uv run dinkster-registry admin yank-pack example-pack --reason "Replaced by separate packs."
+```
+
+This records a yank for each active release and queues one index rebuild.
+Exact downloads, ownership and namespace grants remain intact. Previously
+yanked or blocked versions keep their reasons. Running it again with no active
+versions does nothing. A later publication can make the pack visible again.
+If the command reports a pending rebuild, the withdrawal committed. Let the
+worker retry delivery or use `rebuild-indexes` if the worker is stopped.
+
 If a yank reports an object-store error, retry delivery with `rebuild-indexes`,
 not another yank: the withdrawal has already committed. Public caches can retain
 old indexes for their 60-second lifetime. Mirror operators must provide the

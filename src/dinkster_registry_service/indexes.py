@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Any
+from uuid import UUID
 
 from packaging.version import Version
 from sqlalchemy import select, text
@@ -21,7 +22,7 @@ from .pack_locks import iter_install_locks, lock_object_key
 from .repository import CatalogRepository
 
 
-def queue_index_rebuild(session: Session) -> None:
+def queue_index_rebuild(session: Session) -> UUID:
     event_id = uuid7()
     now = datetime.now(UTC)
     session.add(
@@ -37,6 +38,7 @@ def queue_index_rebuild(session: Session) -> None:
             attempts=0,
         )
     )
+    return event_id
 
 
 class StaticIndexes:

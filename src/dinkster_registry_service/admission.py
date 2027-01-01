@@ -191,6 +191,59 @@ def _vulnerabilities() -> dict[str, object]:
 
 
 class AdmissionService:
+    @staticmethod
+    def _yank_release(
+        session: Session, release: ReleaseRecord, reason: str, actor: str, now: datetime
+    ) -> None:
+        release.state = "yanked"
+        release.state_reason = reason
+        release.state_changed_at = now
+        session.add(
+            AuditEventRecord(
+                id=uuid7(),
+                created_at=now,
+                event_type="release.yanked",
+                subject_type="release",
+                subject_id=str(release.id),
+                data={"actor": actor, "reason": reason},
+            )
+        )
+
+    def yank_pack(self, pack_name: str, *, reason: str) -> int:
+        """Withdraw all currently active versions from the local operator CLI."""
+        if not reason.strip():
+            raise RegistryError("yank reason must not be blank")
+        with self.database.session() as session, session.begin():
+            lock_security(session)
+            pack = session.scalar(
+                select(PackRecord).where(PackRecord.name == pack_name).with_for_update()
+            )
+            if pack is None:
+                raise RegistryError(f"unknown pack {pack_name}")
+            releases = list(
+                session.scalars(
+                    select(ReleaseRecord)
+                    .where(ReleaseRecord.pack_id == pack.id, ReleaseRecord.state == "active")
+                    .with_for_update()
+                )
+            )
+            if not releases:
+                return 0
+            now = datetime.now(UTC)
+            for release in releases:
+                self._yank_release(session, release, reason, "operator", now)
+            pack.updated_at = now
+            event_id = queue_index_rebuild(session)
+        # Use the worker's delivery lock so it cannot repeat a successful rebuild.
+        self.indexes.deliver_one()
+        with self.database.session() as session:
+            event = session.get(OutboxRecord, event_id)
+            if event is None or event.state != "delivered":
+                raise RegistryError(
+                    f"yanked {len(releases)} releases of {pack_name}; index rebuild pending"
+                )
+        return len(releases)
+
     def yank(
         self, pack_name: str, version: str, *, reason: str, token: TokenRecord | None = None
     ) -> None:
@@ -222,9 +275,9 @@ class AdmissionService:
             if release.state != "active":
                 raise RegistryError(f"release is {release.state}; only active can be yanked")
             now = datetime.now(UTC)
-            release.state = "yanked"
-            release.state_reason = reason
-            release.state_changed_at = now
+            self._yank_release(
+                session, release, reason, token.minted_by if token is not None else "operator", now
+            )
             pack = session.get(PackRecord, release.pack_id, with_for_update=True)
             assert pack is not None
             if pack.latest_version == release.version:
@@ -237,19 +290,6 @@ class AdmissionService:
                 if latest is not None:
                     pack.latest_version = latest.version
             pack.updated_at = now
-            session.add(
-                AuditEventRecord(
-                    id=uuid7(),
-                    created_at=now,
-                    event_type="release.yanked",
-                    subject_type="release",
-                    subject_id=str(release.id),
-                    data={
-                        "actor": token.minted_by if token is not None else "operator",
-                        "reason": reason,
-                    },
-                )
-            )
             queue_index_rebuild(session)
         try:
             self.indexes.rebuild()
