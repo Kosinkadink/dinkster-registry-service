@@ -14,7 +14,6 @@ import urllib.parse
 import urllib.request
 import uuid
 from contextlib import suppress
-from pathlib import Path
 from typing import Any, cast
 
 APP_NAME = "dinkster-registry"
@@ -23,10 +22,6 @@ CLUSTER_NAME = "dinkster"
 ORGANIZATION = "dinkster"
 CLUSTER_ID = "vmkq609v6xvo35ln"
 REGION = "sjc"
-RETIREMENT_IMAGE = (
-    "registry.fly.io/dinkster-registry@sha256:"
-    "006858c8b5fe1bc42648f678cf2902656784d15be4d75c9379d386684a0ad006"
-)
 IMAGE_PATTERN = re.compile(rf"registry\.fly\.io/{re.escape(APP_NAME)}@sha256:[0-9a-f]{{64}}")
 
 
@@ -79,24 +74,9 @@ def cleanup_container(container_name: str | None) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True)
-    parser.add_argument("--retire", choices=("check", "apply"))
     args = parser.parse_args()
     if IMAGE_PATTERN.fullmatch(args.image) is None:
         parser.error("image must be the immutable registry image digest")
-    command = [args.image, "alembic", "upgrade", "head"]
-    if args.retire:
-        if args.image != RETIREMENT_IMAGE:
-            parser.error("unexpected retirement image")
-        command = [
-            "--mount",
-            f"type=bind,src={Path(__file__).resolve().parent},dst=/job,readonly",
-            "--read-only",
-            args.image,
-            "python",
-            "-B",
-            "/job/d702.py",
-            args.retire,
-        ]
 
     proxy: subprocess.Popen[bytes] | None = None
     container_name: str | None = None
@@ -167,7 +147,10 @@ def main() -> int:
                 "host",
                 "--env",
                 "DINKSTER_DATABASE_URL",
-                *command,
+                args.image,
+                "alembic",
+                "upgrade",
+                "head",
             ],
             env=environment,
             stdin=subprocess.DEVNULL,
@@ -182,14 +165,8 @@ def main() -> int:
             credentials["password"],
             os.environ["FLY_API_TOKEN"],
         )
-        if not args.retire:
-            for output in (result.stdout, result.stderr):
-                print(redact(output, secrets), end="", flush=True)
-        elif not result.returncode and result.stdout.strip() != (
-            f"verified {args.retire} "
-            "c896a487d92ec1af72038cfb97ee37125ead03e7cb7632c077db7249fc79f515"
-        ):
-            raise RuntimeError("Missing retirement receipt")
+        for output in (result.stdout, result.stderr):
+            print(redact(output, secrets), end="", flush=True)
         print("Immutable-image migration exit code:", result.returncode, flush=True)
         return int(result.returncode != 0)
     except urllib.error.HTTPError as error:
